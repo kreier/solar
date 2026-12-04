@@ -1,0 +1,100 @@
+name: Release Firmware Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Firmware version (without leading v, e.g. 1.1.13)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Determine Version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PlatformIO & esptool
+        run: pip install --upgrade platformio esptool
+
+      - name: Build & Merge Firmware Binaries
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          BOOT_APP0="$(pwd)/docs/firmware/boot_app0.bin"
+          DIST_DIR="$(pwd)/dist"
+          mkdir -p "$DIST_DIR"
+
+          build_target() {
+            local env_name="$1"
+            local chip="$2"
+            local ota_offset="$3"
+            local bootloader_offset="$4"
+
+            echo "===> Building $env_name for v$VER ($chip)"
+            cd firmware
+            PLATFORMIO_BUILD_FLAGS="-D CORE_DEBUG_LEVEL=1 -D FIRMWARE_VERSION=\\\"$VER\\\"" pio run -e "$env_name"
+            cd ..
+
+            local build_dir="firmware/.pio/build/$env_name"
+            local dest_app="$DIST_DIR/firmware-${chip}-v${VER}.bin"
+            local dest_merged="$DIST_DIR/firmware-${chip}-merged-v${VER}.bin"
+
+            cp "$build_dir/firmware.bin" "$dest_app"
+
+            local flash_size_arg="keep"
+            if [ "$chip" = "esp32s3" ]; then
+              flash_size_arg="16MB"
+            elif [ "$chip" = "esp32" ] || [ "$chip" = "esp32c6" ]; then
+              flash_size_arg="4MB"
+            fi
+
+            esptool.py --chip "$chip" merge_bin \
+              --flash_size "$flash_size_arg" \
+              -o "$dest_merged" \
+              "$bootloader_offset" "$build_dir/bootloader.bin" \
+              0x8000 "$build_dir/partitions.bin" \
+              0xe000 "$BOOT_APP0" \
+              "$ota_offset" "$build_dir/firmware.bin"
+          }
+
+          build_target "esp32dev" "esp32" 0x10000 0x1000
+          build_target "esp32s3" "esp32s3" 0x10000 0x0
+          build_target "esp32c5" "esp32c6" 0x10000 0x0
+
+          cp "$DIST_DIR/firmware-esp32c6-v${VER}.bin" "$DIST_DIR/firmware-esp32c5-v${VER}.bin"
+          cp "$DIST_DIR/firmware-esp32c6-merged-v${VER}.bin" "$DIST_DIR/firmware-esp32c5-merged-v${VER}.bin"
+          ls -lh "$DIST_DIR"
+
+      - name: Upload Binaries to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          prerelease: ${{ steps.ver.outputs.prerelease }}
+          files: dist/firmware-*.bin

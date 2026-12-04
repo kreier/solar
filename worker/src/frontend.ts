@@ -2097,7 +2097,7 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
       progressBar.style.width = "10%";
 
       try {
-        const binUrl = \`firmware/firmware-\${chipFamily}-v\${ver}.bin\`;
+        const binUrl = \`\${API_BASE}/api/ota/download/firmware-\${chipFamily}-v\${ver}.bin\`;
         const binResp = await fetch(binUrl);
         if (!binResp.ok) throw new Error(\`Failed to download firmware binary (\${binResp.status}): \${binUrl}\`);
         const binBuf = new Uint8Array(await binResp.arrayBuffer());

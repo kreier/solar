@@ -132,13 +132,12 @@ export async function handleFirmwareDownload(filename: string, env: Env): Promis
     }
   }
 
-  // 2. Try raw GitHub repo main branch (immediately available on push)
+  // 2. Try raw GitHub repo main branch (small bootloader/partition files in docs/firmware/)
   const rawGhUrl = `https://raw.githubusercontent.com/kreier/solar/main/docs/firmware/${filename}`;
   try {
     const rawResponse = await fetch(rawGhUrl, {
       headers: { "User-Agent": "kreier-solar-worker" }
     });
-    console.log(`[OTA] rawResponse url: ${rawGhUrl}, status: ${rawResponse.status}`);
     if (rawResponse.ok) {
       const buffer = await rawResponse.arrayBuffer();
       return createBinaryResponse(buffer, filename);
@@ -147,25 +146,21 @@ export async function handleFirmwareDownload(filename: string, env: Env): Promis
     console.warn("[OTA] Raw GitHub proxy failed:", err);
   }
 
-  // 3. Try GitHub Pages static fallback
-  const pagesUrl = `https://kreier.github.io/solar/firmware/${filename}`;
-  try {
-    const pagesResponse = await fetch(pagesUrl, {
-      redirect: "follow",
-      headers: { "User-Agent": "kreier-solar-worker" }
-    });
-    if (pagesResponse.ok) {
-      const buffer = await pagesResponse.arrayBuffer();
-      return createBinaryResponse(buffer, filename);
+  // 3. Fetch versioned or unversioned firmware binaries from GitHub Releases
+  const stableVer = env.STABLE_VERSION || "1.1.13";
+  const match = filename.match(/v(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?)/);
+  const tag = match ? `v${match[1]}` : `v${stableVer}`;
+
+  let releaseFilename = filename;
+  if (!match) {
+    if (filename === "firmware.bin") {
+      releaseFilename = `firmware-esp32-v${stableVer}.bin`;
+    } else if (filename.endsWith(".bin")) {
+      releaseFilename = filename.replace(/\.bin$/, `-v${stableVer}.bin`);
     }
-  } catch (err) {
-    console.warn("[OTA] GitHub Pages proxy failed:", err);
   }
 
-  // 4. Try GitHub Releases
-  const match = filename.match(/v(\d+\.\d+\.\d+)/);
-  const tag = match ? `v${match[1]}` : `v${env.STABLE_VERSION || "1.0.2"}`;
-  const ghUrl = `https://github.com/kreier/solar/releases/download/${tag}/${filename}`;
+  const ghUrl = `https://github.com/kreier/solar/releases/download/${tag}/${releaseFilename}`;
 
   try {
     const ghResponse = await fetch(ghUrl, {
@@ -175,6 +170,21 @@ export async function handleFirmwareDownload(filename: string, env: Env): Promis
     if (ghResponse.ok) {
       const buffer = await ghResponse.arrayBuffer();
       return createBinaryResponse(buffer, filename);
+    }
+
+    // If a pre-release (e.g. -canary) asset does not exist on GitHub Releases, fall back to stable
+    if (tag.includes("-")) {
+      const baseTag = tag.split("-")[0];
+      const baseFilename = releaseFilename.replace(tag, baseTag);
+      const fallbackUrl = `https://github.com/kreier/solar/releases/download/${baseTag}/${baseFilename}`;
+      const fallbackResp = await fetch(fallbackUrl, {
+        redirect: "follow",
+        headers: { "User-Agent": "kreier-solar-worker" }
+      });
+      if (fallbackResp.ok) {
+        const buffer = await fallbackResp.arrayBuffer();
+        return createBinaryResponse(buffer, filename);
+      }
     }
   } catch (err) {
     console.warn("[OTA] GitHub Releases proxy failed:", err);

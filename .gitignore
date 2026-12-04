@@ -230,3 +230,6 @@ dist/
 
 # Local config
 *.local
+
+# Firmware binaries (hosted on GitHub Releases, not in Git)
+docs/firmware/firmware*.bin

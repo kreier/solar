@@ -995,7 +995,7 @@
           </div>
 
           <div class="bin-grid">
-            <a href="firmware/firmware-esp32-merged.bin" download class="bin-card">
+            <a href="https://solar.kreier.workers.dev/firmware/firmware-esp32-merged.bin" download class="bin-card">
               <div>
                 <div style="font-weight: 600; font-size: 0.85rem;">firmware-esp32-merged.bin (ESP32 DevKit / LOLIN32)</div>
                 <div style="font-size: 0.75rem; color: var(--text-muted);">Complete merged flash image at offset 0x0 (Standard 4MB Minimal SPIFFS)</div>
@@ -1003,7 +1003,7 @@
               <span class="badge badge-amber">Download</span>
             </a>
 
-            <a href="firmware/firmware-esp32s3-merged.bin" download class="bin-card">
+            <a href="https://solar.kreier.workers.dev/firmware/firmware-esp32s3-merged.bin" download class="bin-card">
               <div>
                 <div style="font-weight: 600; font-size: 0.85rem;">firmware-esp32s3-merged.bin (ESP32-S3 16MB)</div>
                 <div style="font-size: 0.75rem; color: var(--text-muted);">Dual 4MB OTA partitions with 8MB LittleFS at offset 0x0</div>
@@ -1011,7 +1011,7 @@
               <span class="badge badge-blue">Download</span>
             </a>
 
-            <a href="firmware/firmware-esp32c5-merged.bin" download class="bin-card">
+            <a href="https://solar.kreier.workers.dev/firmware/firmware-esp32c5-merged.bin" download class="bin-card">
               <div>
                 <div style="font-weight: 600; font-size: 0.85rem;">firmware-esp32c5-merged.bin (ESP32-C5 Wi-Fi 6)</div>
                 <div style="font-size: 0.75rem; color: var(--text-muted);">Dual-band 2.4/5GHz Wi-Fi 6 image at offset 0x0</div>
@@ -2090,7 +2090,7 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
       progressBar.style.width = "10%";
 
       try {
-        const binUrl = `firmware/firmware-${chipFamily}-v${ver}.bin`;
+        const binUrl = `${API_BASE}/api/ota/download/firmware-${chipFamily}-v${ver}.bin`;
         const binResp = await fetch(binUrl);
         if (!binResp.ok) throw new Error(`Failed to download firmware binary (${binResp.status}): ${binUrl}`);
         const binBuf = new Uint8Array(await binResp.arrayBuffer());
