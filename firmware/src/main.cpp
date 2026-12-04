@@ -12,18 +12,21 @@
 #include "monitor_manager.h"
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.1.5"
+#define FIRMWARE_VERSION "1.1.13"
 #endif
 
 #ifndef TARGET_BOARD
 #define TARGET_BOARD "ESP32"
 #endif
 
+#define MAX_RTC_SAMPLES 48 // 8 hours of 10-minute samples in RTC Slow Memory
+
 // RTC Memory Preserved across Deep Sleep
 RTC_DATA_ATTR CycleBenchmark rtc_prev_cycle = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false};
 RTC_DATA_ATTR int rtc_boot_count = 0;
 RTC_DATA_ATTR int rtc_upload_count = 0;
-RTC_DATA_ATTR BufferedSample rtc_samples[6];
+RTC_DATA_ATTR BufferedSample rtc_samples[MAX_RTC_SAMPLES];
+RTC_DATA_ATTR uint8_t rtc_sample_head = 0;
 RTC_DATA_ATTR uint8_t rtc_sample_count = 0;
 RTC_DATA_ATTR uint8_t rtc_bssid[6] = {0};
 RTC_DATA_ATTR int32_t rtc_channel = 0;
@@ -123,7 +126,9 @@ bool connectToWiFi() {
     }
 
     // Fast Connection Optimization: Use cached BSSID and Channel from RTC memory
+    bool usedCachedBssid = false;
     if (rtc_channel > 0 && rtc_bssid[0] != 0) {
+        usedCachedBssid = true;
         Serial.printf("[WiFi] Fast-connect with cached BSSID (%02X:%02X:%02X:%02X:%02X:%02X, CH %ld)\n",
                       rtc_bssid[0], rtc_bssid[1], rtc_bssid[2], rtc_bssid[3], rtc_bssid[4], rtc_bssid[5], (long)rtc_channel);
         WiFi.begin(config.wifi_ssid, config.wifi_pass, rtc_channel, rtc_bssid, true);
@@ -131,12 +136,30 @@ bool connectToWiFi() {
         WiFi.begin(config.wifi_ssid, config.wifi_pass);
     }
 
+    unsigned long connectTimeoutMs = usedCachedBssid ? 6000 : 12000;
     unsigned long startMs = millis();
-    while (WiFi.status() != WL_CONNECTED && (millis() - startMs) < 12000) {
+    while (WiFi.status() != WL_CONNECTED && (millis() - startMs) < connectTimeoutMs) {
         delay(150);
         Serial.print('.');
     }
     Serial.println();
+
+    // If fast-connect with cached BSSID/channel failed, clear stale cache and fall back to full-channel scan
+    if (WiFi.status() != WL_CONNECTED && usedCachedBssid) {
+        Serial.println(F("[WiFi] Fast-connect failed; clearing cached BSSID/channel and falling back to full scan..."));
+        rtc_channel = 0;
+        memset(rtc_bssid, 0, sizeof(rtc_bssid));
+        WiFi.disconnect(true);
+        delay(50);
+        WiFi.begin(config.wifi_ssid, config.wifi_pass);
+
+        startMs = millis();
+        while (WiFi.status() != WL_CONNECTED && (millis() - startMs) < 12000) {
+            delay(150);
+            Serial.print('.');
+        }
+        Serial.println();
+    }
 
     if (WiFi.status() == WL_CONNECTED) {
         timer.markWifiConnected();
@@ -245,6 +268,48 @@ void checkSerialConfiguration() {
     }
 }
 
+BufferedSample buildBufferedSample(uint32_t bootCount, const AdcReadings &r, const Ina3221Readings &inaData, float staticLoadOhm) {
+    BufferedSample s;
+    memset(&s, 0, sizeof(s));
+    s.boot_count = bootCount;
+    s.uptime_s = getRtcUptimeSeconds();
+    s.solar_mv = r.solar_mv;
+    s.lipo_mv = r.lipo_mv;
+    s.temp_c = r.temp_c;
+    if (inaData.present) {
+        s.power_mw = inaData.ch1_solar_mw;
+    } else if (staticLoadOhm > 0.0f && r.solar_v > 0.0f) {
+        s.power_mw = (r.solar_v * r.solar_v / staticLoadOhm) * 1000.0f;
+    }
+    s.has_ina = inaData.present;
+    if (inaData.present) {
+        s.ch1_solar_v = inaData.ch1_solar_v;
+        s.ch1_solar_ma = inaData.ch1_solar_ma;
+        s.ch1_solar_mw = inaData.ch1_solar_mw;
+        s.ch2_bat_v = inaData.ch2_bat_v;
+        s.ch2_bat_ma = inaData.ch2_bat_ma;
+        s.ch2_bat_mw = inaData.ch2_bat_mw;
+        s.ch3_load_v = inaData.ch3_load_v;
+        s.ch3_load_ma = inaData.ch3_load_ma;
+        s.ch3_load_mw = inaData.ch3_load_mw;
+        s.ch3_load_res_ohm = inaData.ch3_load_res_ohm;
+    }
+    return s;
+}
+
+void pushRtcSample(const BufferedSample &sample) {
+    rtc_samples[rtc_sample_head] = sample;
+    rtc_sample_head = (rtc_sample_head + 1) % MAX_RTC_SAMPLES;
+    if (rtc_sample_count < MAX_RTC_SAMPLES) {
+        rtc_sample_count++;
+    }
+}
+
+void clearRtcSamples() {
+    rtc_sample_head = 0;
+    rtc_sample_count = 0;
+}
+
 void runCycle() {
     timer.startCycle();
 
@@ -320,37 +385,12 @@ void runCycle() {
 
     // Category 1: Low Power Mode (Deep Sleep, 10m RTC sample, 1h batch upload, 24h OTA)
     if (config.power_mode == 0) {
-        if (rtc_sample_count < 6) {
-            rtc_samples[rtc_sample_count].boot_count = timer.getBootCount();
-            rtc_samples[rtc_sample_count].solar_mv   = readings.solar_mv;
-            rtc_samples[rtc_sample_count].lipo_mv    = readings.lipo_mv;
-            rtc_samples[rtc_sample_count].temp_c     = readings.temp_c;
-            float sample_pwr = 0.0f;
-            if (inaData.present) {
-                sample_pwr = inaData.ch1_solar_mw;
-            } else if (config.static_load_ohm > 0.0f && readings.solar_v > 0.0f) {
-                sample_pwr = (readings.solar_v * readings.solar_v / config.static_load_ohm) * 1000.0f;
-            }
-            rtc_samples[rtc_sample_count].power_mw   = sample_pwr;
-            rtc_samples[rtc_sample_count].has_ina    = inaData.present;
-            if (inaData.present) {
-                rtc_samples[rtc_sample_count].ch1_solar_v      = inaData.ch1_solar_v;
-                rtc_samples[rtc_sample_count].ch1_solar_ma     = inaData.ch1_solar_ma;
-                rtc_samples[rtc_sample_count].ch1_solar_mw     = inaData.ch1_solar_mw;
-                rtc_samples[rtc_sample_count].ch2_bat_v        = inaData.ch2_bat_v;
-                rtc_samples[rtc_sample_count].ch2_bat_ma       = inaData.ch2_bat_ma;
-                rtc_samples[rtc_sample_count].ch2_bat_mw       = inaData.ch2_bat_mw;
-                rtc_samples[rtc_sample_count].ch3_load_v       = inaData.ch3_load_v;
-                rtc_samples[rtc_sample_count].ch3_load_ma      = inaData.ch3_load_ma;
-                rtc_samples[rtc_sample_count].ch3_load_mw      = inaData.ch3_load_mw;
-                rtc_samples[rtc_sample_count].ch3_load_res_ohm = inaData.ch3_load_res_ohm;
-            }
-            rtc_sample_count++;
-        }
-
-        // If fewer than 6 samples accumulated and not initial cycle after reset, enter Deep Sleep immediately
-        if (rtc_sample_count < 6 && !isInitialCycle) {
-            Serial.printf("[Power] Low Power: Sample #%d/6 recorded in RTC memory. Entering DEEP SLEEP (10m)...\n", rtc_sample_count);
+        // Hold up to 5 prior samples in RTC rotating buffer; 6th sample is sent as current payload.
+        // If fewer than 5 prior samples are buffered and not initial cycle, buffer current sample and sleep.
+        if (rtc_sample_count < 5 && !isInitialCycle) {
+            BufferedSample curSample = buildBufferedSample(timer.getBootCount(), readings, inaData, config.static_load_ohm);
+            pushRtcSample(curSample);
+            Serial.printf("[Power] Low Power: Sample #%d/6 recorded in RTC buffer. Entering DEEP SLEEP (10m)...\n", rtc_sample_count);
             timer.finalizeAndSaveForNextCycle();
             SleepManager::enterDeepSleep(600);
             return;
@@ -359,7 +399,7 @@ void runCycle() {
         if (isInitialCycle) {
             Serial.println(F("[Power] Low Power: Initial reset cycle, transmitting immediate telemetry..."));
         } else {
-            Serial.println(F("[Power] Low Power: 1-Hour accumulation reached (6 samples in RTC). Initiating batch upload..."));
+            Serial.printf("[Power] Low Power: Initiating batch upload (%d buffered + current sample)...\n", rtc_sample_count);
         }
     }
 
@@ -450,6 +490,7 @@ void runCycle() {
 
     // 3. Wi-Fi Connection Phase
     bool online = connectToWiFi();
+    bool uploadOk = false;
 
     if (online) {
         // Zero-Trust Provisioning
@@ -472,10 +513,17 @@ void runCycle() {
         // Telemetry Upload
         if (configMgr.hasDeviceToken()) {
             String token = configMgr.getDeviceToken();
-            ApiClient::uploadTelemetry(config.worker_url, token, config, readings, inaData, timer,
-                                      (config.power_mode == 0) ? rtc_samples : nullptr,
-                                      (config.power_mode == 0) ? rtc_sample_count : 0,
-                                      (config.power_mode == 3) ? &monitorMetrics : nullptr);
+            uploadOk = ApiClient::uploadTelemetry(
+                config.worker_url, token, config, readings, inaData, timer,
+                (rtc_sample_count > 0) ? rtc_samples : nullptr,
+                rtc_sample_count,
+                (config.power_mode == 3) ? &monitorMetrics : nullptr,
+                rtc_sample_head, MAX_RTC_SAMPLES
+            );
+
+            if (uploadOk) {
+                clearRtcSamples();
+            }
 
             // OTA Check: Immediately after reset, daily in Low Power (every 24 uploads = 24h), hourly in Active/Verbose/Monitor (every 6 uploads = 60m)
             rtc_upload_count++;
@@ -492,13 +540,14 @@ void runCycle() {
         } else {
             Serial.println(F("[Auth] Station not registered yet, skipping telemetry upload"));
         }
-    } else {
-        Serial.println(F("[WiFi] Offline this cycle, telemetry cached in RTC memory"));
     }
 
-    // Reset RTC sample count after upload attempt (Low Power)
-    if (config.power_mode == 0) {
-        rtc_sample_count = 0;
+    // Preserve unsent measurement in the RTC rotating buffer if offline or upload failed
+    if (!uploadOk) {
+        BufferedSample failedSample = buildBufferedSample(timer.getBootCount(), readings, inaData, config.static_load_ohm);
+        pushRtcSample(failedSample);
+        Serial.printf("[Buffer] Upload not completed; sample retained in RTC rotating buffer (%d/%d slots used)\n",
+                      rtc_sample_count, MAX_RTC_SAMPLES);
     }
 
     timer.finalizeAndSaveForNextCycle();

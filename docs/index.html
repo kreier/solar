@@ -2262,6 +2262,32 @@ let currentFlashMode = "clean";
       }
     }
 
+    let lastSeenIso = null;
+    let lastSeenTimer = null;
+
+    function formatLastSeen(isoTimestamp) {
+      if (!isoTimestamp) return "never";
+      const tsMs = new Date(isoTimestamp).getTime();
+      if (isNaN(tsMs)) return "unknown";
+      const diffSec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
+      if (diffSec < 60) return "just now";
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return diffMin + (diffMin === 1 ? " min ago" : " mins ago");
+      const diffHours = Math.floor(diffMin / 60);
+      const remMins = diffMin % 60;
+      if (diffHours < 24) return remMins > 0 ? `${diffHours}h ${remMins}m ago` : `${diffHours}h ago`;
+      const diffDays = Math.floor(diffHours / 24);
+      const remHours = diffHours % 24;
+      return remHours > 0 ? `${diffDays}d ${remHours}h ago` : `${diffDays}d ago`;
+    }
+
+    function updateLiveLastSeen() {
+      const el = document.getElementById("live-last-seen");
+      if (el && lastSeenIso) {
+        el.innerHTML = "last seen: <b>" + formatLastSeen(lastSeenIso) + "</b>";
+      }
+    }
+
     function formatUptime(uptimeSecondsOrIso) {
       if (!uptimeSecondsOrIso && uptimeSecondsOrIso !== 0) return "0 hours";
       let totalSeconds = 0;
@@ -2376,11 +2402,15 @@ let currentFlashMode = "clean";
           ? data.station.uptime_s
           : (data.station?.created_at || (cachedHistory.length > 0 ? cachedHistory[0].timestamp : null));
         const uptimeStr = formatUptime(uptimeVal);
+        lastSeenIso = data.station?.last_seen || (cachedHistory.length > 0 ? cachedHistory[cachedHistory.length - 1].timestamp : null);
         document.getElementById("station-subtitle").innerHTML =
           "<div>Station: <b>" + stationId + "</b> • Location: <b>" + (data.station?.location || "Solar Site") + "</b>" +
           " • <span class='badge badge-amber'>" + nodeFw + "</span>" + canaryBadge + "</div>" +
           "<div style='font-size:0.8rem; color:var(--text-muted); margin-top:3px;'>" +
-          "⏱️ Uptime: <b>" + uptimeStr + "</b> • <b>" + cachedHistory.length + "</b> telemetry points recorded</div>";
+          "⏱️ Uptime: <b>" + uptimeStr + "</b> • <b>" + cachedHistory.length + "</b> telemetry points recorded • <span id='live-last-seen'>last seen: <b>" + formatLastSeen(lastSeenIso) + "</b></span></div>";
+        if (!lastSeenTimer) {
+          lastSeenTimer = setInterval(updateLiveLastSeen, 15000);
+        }
       } catch (err) {
         console.warn("API request failed:", err);
         document.getElementById("station-subtitle").innerHTML =

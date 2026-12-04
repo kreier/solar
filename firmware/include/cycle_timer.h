@@ -4,12 +4,12 @@
 #include <esp_rtc_time.h>
 #include "soc/rtc.h"
 
-static inline uint32_t getRtcUptimeSeconds() {
+static inline uint64_t getRtcUptimeSeconds() {
     uint64_t us = esp_rtc_get_time_us();
     if (us > 0) {
-        return (uint32_t)(us / 1000000ULL);
+        return us / 1000000ULL;
     }
-    return (uint32_t)(esp_timer_get_time() / 1000000ULL);
+    return (uint64_t)(esp_timer_get_time() / 1000000ULL);
 }
 
 struct CycleBenchmark {

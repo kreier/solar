@@ -71,47 +71,57 @@ export class Database {
     const now = new Date().toISOString();
     const nowMs = Date.now();
 
-    // 1. If batch_samples are present (Minimal Energy mode hourly uploads), insert buffered samples first
+    // 1. If batch_samples are present (Minimal Energy or outage buffer), insert buffered samples first
     if (payload.batch_samples && payload.batch_samples.length > 0) {
       const count = payload.batch_samples.length;
+      const batchStmts: D1PreparedStatement[] = [];
       for (let i = 0; i < count; i++) {
         const sample = payload.batch_samples[i];
-        // Calculate timestamp offset: each sample was taken ~10 minutes apart
-        const sampleTimeMs = nowMs - (count - i) * 10 * 60 * 1000;
+        // Use exact uptime_s delta if available; fall back to 10-minute spacing
+        const hasUptimeDelta =
+          sample.uptime_s != null &&
+          payload.uptime_s != null &&
+          payload.uptime_s >= sample.uptime_s;
+        const sampleTimeMs = hasUptimeDelta
+          ? nowMs - (payload.uptime_s! - sample.uptime_s!) * 1000
+          : nowMs - (count - i) * 10 * 60 * 1000;
         const sampleTime = new Date(sampleTimeMs).toISOString();
 
         const sSolarV = sample.solar_mv / 1000.0;
         const sLipoV = sample.lipo_mv / 1000.0;
         const sTempMv = Math.round(sample.temp_c * 10.0);
 
-        await this.db
-          .prepare(
-            `INSERT INTO measurements (
-               station_id, timestamp, solar_mv, solar_v, lipo_mv, lipo_v,
-               temp_c, temp_mv, raw_pin32, raw_pin34, raw_pin35, boot_count,
-               cycle_boot_ms, cycle_measure_ms, cycle_wifi_ms, cycle_ip_ms,
-               cycle_upload_ms, cycle_total_ms, cycle_http_code, raw_payload
-             ) VALUES (
-               ?1, ?2, ?3, ?4, ?5, ?6,
-               ?7, ?8, NULL, NULL, NULL, ?9,
-               NULL, NULL, NULL, NULL,
-               NULL, NULL, 200, ?10
-             )`
-          )
-          .bind(
-            payload.station_id,
-            sampleTime,
-            sample.solar_mv,
-            sSolarV,
-            sample.lipo_mv,
-            sLipoV,
-            sample.temp_c,
-            sTempMv,
-            sample.boot_count ?? null,
-            JSON.stringify(sample)
-          )
-          .run();
+        batchStmts.push(
+          this.db
+            .prepare(
+              `INSERT INTO measurements (
+                 station_id, timestamp, solar_mv, solar_v, lipo_mv, lipo_v,
+                 temp_c, temp_mv, raw_pin32, raw_pin34, raw_pin35, boot_count,
+                 cycle_boot_ms, cycle_measure_ms, cycle_wifi_ms, cycle_ip_ms,
+                 cycle_upload_ms, cycle_total_ms, cycle_http_code, raw_payload, uptime_s
+               ) VALUES (
+                 ?1, ?2, ?3, ?4, ?5, ?6,
+                 ?7, ?8, NULL, NULL, NULL, ?9,
+                 NULL, NULL, NULL, NULL,
+                 NULL, NULL, 200, ?10, ?11
+               )`
+            )
+            .bind(
+              payload.station_id,
+              sampleTime,
+              sample.solar_mv,
+              sSolarV,
+              sample.lipo_mv,
+              sLipoV,
+              sample.temp_c,
+              sTempMv,
+              sample.boot_count ?? null,
+              JSON.stringify(sample),
+              sample.uptime_s ?? null
+            )
+        );
       }
+      await this.db.batch(batchStmts);
     }
 
     // 2. Insert current latest cycle measurement
