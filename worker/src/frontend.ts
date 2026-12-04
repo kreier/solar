@@ -19,6 +19,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
     window.ESPLoader = ESPLoader;
     window.ESPTransport = Transport;
   </script>
+  <script>(function(){var t="dark";try{t=localStorage.getItem("solar-theme")||"dark";}catch(e){}document.documentElement.setAttribute("data-theme",t);})();</script>
   <style>
     :root {
       --bg: #0d1117;
@@ -26,14 +27,38 @@ export function renderDashboardHtml(workerUrl?: string): string {
       --border: #30363d;
       --text: #f0f6fc;
       --text-muted: #8b949e;
+      --bg-inset: #0d1117;
+      --bg-raised: #21262d;
+      --grid: #21262d;
       --solar: #f59e0b;
       --solar-glow: rgba(245, 158, 11, 0.15);
       --battery: #10b981;
       --temp: #ef4444;
       --timing: #38bdf8;
       --day-today: #f59e0b;
-      --day-yesterday: #3b82f6;
-      --day-2ago: #a855f7;
+      --day-yesterday: #22d3ee;
+      --day-2ago: #94a3b8;
+      color-scheme: dark;
+    }
+
+    [data-theme="light"] {
+      --bg: #f6f8fa;
+      --card-bg: #ffffff;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --text-muted: #57606a;
+      --bg-inset: #f6f8fa;
+      --bg-raised: #eaeef2;
+      --grid: #d8dee4;
+      --solar: #d97706;
+      --solar-glow: rgba(217, 119, 6, 0.15);
+      --battery: #059669;
+      --temp: #dc2626;
+      --timing: #0284c7;
+      --day-today: #d97706;
+      --day-yesterday: #0284c7;
+      --day-2ago: #64748b;
+      color-scheme: light;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -219,7 +244,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       transform: rotate(-90deg);
     }
     .palette-select {
-      background: #0d1117;
+      background: var(--bg-inset);
       color: var(--text-main);
       border: 1px solid var(--border);
       border-radius: 4px;
@@ -231,7 +256,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       position: relative;
       width: 100%;
       height: 560px;
-      background: #0d1117;
+      background: var(--bg-inset);
       border: 1px solid var(--border);
       border-radius: 6px;
       overflow: hidden;
@@ -244,7 +269,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       border-radius: 6px;
       padding: 0.45rem 0.75rem;
       font-size: 0.75rem;
-      color: #f0f6fc;
+      color: var(--text);
       pointer-events: none;
       z-index: 100;
       box-shadow: 0 4px 14px rgba(0,0,0,0.6);
@@ -270,7 +295,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
     }
 
     .modal-window {
-      background: #161b22;
+      background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 12px;
       max-width: 720px;
@@ -312,7 +337,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
     .modal-tabs {
       display: flex;
       border-bottom: 1px solid var(--border);
-      background: #0d1117;
+      background: var(--bg-inset);
       padding: 0 1.25rem;
     }
 
@@ -359,7 +384,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
     }
 
     .mode-card {
-      background: #0d1117;
+      background: var(--bg-inset);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 0.85rem 1rem;
@@ -379,7 +404,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
     .install-button-wrapper {
       margin-top: 1.25rem;
       text-align: center;
-      background: #0d1117;
+      background: var(--bg-inset);
       border: 1px dashed var(--border);
       border-radius: 8px;
       padding: 1.5rem;
@@ -406,7 +431,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
     }
 
     .flash-guide-card {
-      background: #0d1117;
+      background: var(--bg-inset);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 1rem;
@@ -420,7 +445,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
     }
 
     .bin-card {
-      background: #0d1117;
+      background: var(--bg-inset);
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 0.75rem 1rem;
@@ -474,6 +499,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
           <option value="">Loading stations...</option>
         </select>
         <button id="refresh-btn">🔄 Refresh</button>
+        <button id="theme-btn" title="Switch light / dark mode">☀️ Light</button>
         <button id="settings-btn" onclick="openSettingsModal()" title="Configure station mode, name, prune data or delete station">⚙️ Settings</button>
         <button class="flash-btn" onclick="openFlashModal()" title="Flash firmware to ESP32 / ESP32-S3 / ESP32-C5 via Web Serial">⚡ Flash Firmware</button>
       </div>
@@ -524,17 +550,17 @@ export function renderDashboardHtml(workerUrl?: string): string {
         <span class="badge badge-purple">Hardware Monitor</span>
       </div>
       <div class="cards-grid" style="margin-top:0.75rem;margin-bottom:0;" id="ina3221-grid">
-        <div style="background:#0d1117;padding:0.85rem;border-radius:6px;border:1px solid var(--border);" id="ina-ch1-box">
+        <div style="background:var(--bg-inset);padding:0.85rem;border-radius:6px;border:1px solid var(--border);" id="ina-ch1-box">
           <div style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;">CH1 Solar Panel Input</div>
           <div style="font-size:1.35rem;font-weight:700;color:var(--solar);" id="ina-solar-pwr">-- mW</div>
           <div style="font-size:0.8rem;color:var(--text-muted);" id="ina-solar-details">-- V &bull; -- mA</div>
         </div>
-        <div style="background:#0d1117;padding:0.85rem;border-radius:6px;border:1px solid var(--border);display:none;" id="ina-ch2-box">
+        <div style="background:var(--bg-inset);padding:0.85rem;border-radius:6px;border:1px solid var(--border);display:none;" id="ina-ch2-box">
           <div style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;">CH2 Battery / Aux</div>
           <div style="font-size:1.35rem;font-weight:700;color:var(--battery);" id="ina-ch2-pwr">-- mW</div>
           <div style="font-size:0.8rem;color:var(--text-muted);" id="ina-ch2-details">-- V &bull; -- mA</div>
         </div>
-        <div style="background:#0d1117;padding:0.85rem;border-radius:6px;border:1px solid var(--border);" id="ina-ch3-box">
+        <div style="background:var(--bg-inset);padding:0.85rem;border-radius:6px;border:1px solid var(--border);" id="ina-ch3-box">
           <div style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;">CH3 Connected Load</div>
           <div style="font-size:1.35rem;font-weight:700;color:var(--timing);" id="ina-load-pwr">-- mW</div>
           <div style="font-size:0.8rem;color:var(--text-muted);" id="ina-load-details">-- V &bull; -- mA &bull; Res: -- &Omega;</div>
@@ -550,7 +576,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
           <div class="subtitle">Multi-range voltage tracking and real-time battery runtime estimation</div>
         </div>
         <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
-          <button class="btn btn-sm" id="btn-toggle-battery-graph" onclick="toggleBatteryGraph()" style="background:#21262d;border:1px solid var(--border);color:var(--text);padding:0.35rem 0.75rem;border-radius:6px;cursor:pointer;font-size:0.8rem;">📈 Show Trend Graph</button>
+          <button class="btn btn-sm" id="btn-toggle-battery-graph" onclick="toggleBatteryGraph()" style="background:var(--bg-raised);border:1px solid var(--border);color:var(--text);padding:0.35rem 0.75rem;border-radius:6px;cursor:pointer;font-size:0.8rem;">📈 Show Trend Graph</button>
           <div class="btn-group" id="battery-range-toggle" style="display:none;">
             <button class="active" data-days="1">1 Day</button>
             <button data-days="7">7 Days</button>
@@ -562,17 +588,17 @@ export function renderDashboardHtml(workerUrl?: string): string {
 
       <!-- Runtime Estimate Metrics Box -->
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin-bottom:1.25rem;">
-        <div class="card" style="background:#0d1117;padding:1rem;">
+        <div class="card" style="background:var(--bg-inset);padding:1rem;">
           <div class="card-label"><span>24-Hour Runtime Est.</span><span class="badge badge-green">1 Day</span></div>
           <div class="card-value" id="est-runtime-24h" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
           <div class="card-sub" id="est-drop-24h">&Delta;V: -- mV / 24h</div>
         </div>
-        <div class="card" style="background:#0d1117;padding:1rem;">
+        <div class="card" style="background:var(--bg-inset);padding:1rem;">
           <div class="card-label"><span>7-Day Trend Est.</span><span class="badge badge-blue">7 Days</span></div>
           <div class="card-value" id="est-runtime-7d" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
           <div class="card-sub" id="est-drop-7d">&Delta;V: -- mV / day avg</div>
         </div>
-        <div class="card" style="background:#0d1117;padding:1rem;">
+        <div class="card" style="background:var(--bg-inset);padding:1rem;">
           <div class="card-label"><span>30-Day Autonomy Est.</span><span class="badge badge-amber">30 Days</span></div>
           <div class="card-value" id="est-runtime-30d" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
           <div class="card-sub" id="est-drop-30d">&Delta;V: -- mV / day avg</div>
@@ -782,7 +808,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
           <div id="otaInspectStatus" style="font-size:0.82rem;margin-bottom:0.75rem;color:var(--text-muted);display:none;padding:0.5rem 0.8rem;border-radius:6px;"></div>
 
           <!-- Built-in Serial Console Terminal -->
-          <div id="otaSerialTermCard" style="display:none;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:0.75rem;margin-bottom:1rem;">
+          <div id="otaSerialTermCard" style="display:none;background:var(--bg-inset);border:1px solid var(--border);border-radius:8px;padding:0.75rem;margin-bottom:1rem;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;flex-wrap:wrap;gap:0.5rem;">
               <div style="font-weight:600;font-size:0.82rem;color:#38bdf8;">📟 ESP32 Live Serial Console (115200 baud)</div>
               <div style="display:flex;gap:0.35rem;align-items:center;flex-wrap:wrap;">
@@ -796,9 +822,9 @@ export function renderDashboardHtml(workerUrl?: string): string {
                 <button class="btn btn-secondary" onclick="closeSerialMonitor()" style="padding:0.25rem 0.5rem;font-size:0.75rem;color:#ef4444;">Close</button>
               </div>
             </div>
-            <pre id="otaSerialLogs" style="background:#010409;color:#58a6ff;padding:0.75rem;border-radius:6px;font-family:monospace;font-size:0.78rem;line-height:1.4;height:380px;min-height:220px;max-height:650px;resize:vertical;overflow-y:auto;white-space:pre-wrap;word-break:break-all;margin:0 0 0.5rem 0;border:1px solid #21262d;"></pre>
+            <pre id="otaSerialLogs" style="background:#010409;color:#58a6ff;padding:0.75rem;border-radius:6px;font-family:monospace;font-size:0.78rem;line-height:1.4;height:380px;min-height:220px;max-height:650px;resize:vertical;overflow-y:auto;white-space:pre-wrap;word-break:break-all;margin:0 0 0.5rem 0;border:1px solid var(--bg-raised);"></pre>
             <div style="display:flex;gap:0.5rem;">
-              <input type="text" id="otaSerialInput" placeholder="Send serial command (e.g. OTA, STATUS, HELP)..." style="flex:1;font-size:0.8rem;padding:0.35rem 0.6rem;background:#161b22;border:1px solid #30363d;border-radius:6px;color:#f0f6fc;" onkeydown="if(event.key==='Enter')sendSerialCommand()">
+              <input type="text" id="otaSerialInput" placeholder="Send serial command (e.g. OTA, STATUS, HELP)..." style="flex:1;font-size:0.8rem;padding:0.35rem 0.6rem;background:var(--card-bg);border:1px solid var(--border);border-radius:6px;color:var(--text);" onkeydown="if(event.key==='Enter')sendSerialCommand()">
               <button class="btn btn-primary" onclick="sendSerialCommand()" style="padding:0.35rem 0.75rem;font-size:0.8rem;">Send</button>
             </div>
           </div>
@@ -857,14 +883,14 @@ export function renderDashboardHtml(workerUrl?: string): string {
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:0.6rem;">
               <div>
                 <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Target Slot:</label>
-                <select id="targetSlotSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:#0d1117;color:#f0f6fc;border:1px solid #30363d;border-radius:6px;">
+                <select id="targetSlotSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:var(--bg-inset);color:var(--text);border:1px solid var(--border);border-radius:6px;">
                   <option value="1" selected>Slot 1 (app1 - Recommended, preserves Slot 0)</option>
                   <option value="0">Slot 0 (app0)</option>
                 </select>
               </div>
               <div>
                 <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Firmware Version:</label>
-                <select id="otaFwSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:#0d1117;color:#f0f6fc;border:1px solid #30363d;border-radius:6px;">
+                <select id="otaFwSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:var(--bg-inset);color:var(--text);border:1px solid var(--border);border-radius:6px;">
                   <option value="1.1.13-canary" selected>v1.1.13 Canary (Latest: Wi-Fi Fallback, Ring Buffer, Live Last Seen)</option>
                   <option value="1.1.13">v1.1.13 Stable</option>
                   <option value="1.1.11-canary">v1.1.11 Canary (RF Congestion Bar Graph, Rolling 24h)</option>
@@ -1099,7 +1125,7 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
           <!-- General Station Info & Config -->
           <div>
             <label style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Station ID</label>
-            <input type="text" id="settings-station-id" readonly style="width: 100%; background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.8rem; color: var(--text-muted); font-family: monospace;">
+            <input type="text" id="settings-station-id" readonly style="width: 100%; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.8rem; color: var(--text-muted); font-family: monospace;">
           </div>
 
           <div>
@@ -1182,6 +1208,34 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
     let benchmarkRange = "recent";
     let historyRange = "recent";
 
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    function isLightTheme() {
+      return document.documentElement.getAttribute("data-theme") === "light";
+    }
+
+    function updateThemeButton() {
+      const b = document.getElementById("theme-btn");
+      if (b) b.textContent = isLightTheme() ? "🌙 Dark" : "☀️ Light";
+    }
+
+    function toggleTheme() {
+      const next = isLightTheme() ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("solar-theme", next); } catch (e) {}
+      updateThemeButton();
+      // Re-render charts so canvas colours follow the theme
+      try { renderOverlayChart(cachedHistory, activeMetric); } catch (e) { console.error(e); }
+      ["#history-range-toggle", "#benchmark-range-toggle", "#battery-range-toggle"].forEach(sel => {
+        const b = document.querySelector(sel + " button.active");
+        if (b) b.click();
+      });
+      const rf = document.getElementById("rf-monitor-section");
+      if (rf && rf.style.display !== "none") { try { renderRfHeatmap(cachedHistory); } catch (e) { console.error(e); } }
+    }
+
     let overlayChart = null;
     let historyChart = null;
     let timingChart = null;
@@ -1203,6 +1257,9 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
         currentStationId = e.target.value;
         loadStationData(currentStationId);
       });
+
+      updateThemeButton();
+      document.getElementById("theme-btn").addEventListener("click", toggleTheme);
 
       document.getElementById("refresh-btn").addEventListener("click", () => {
         if (currentStationId) loadStationData(currentStationId);
@@ -2666,15 +2723,15 @@ let currentFlashMode = "clean";
 
         if (elRun24) {
           if (deltaMv >= 0) {
-            elRun24.innerHTML = \`<span style="color:#10b981;">&infin; Days <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">(Float)</span></span>\`;
+            elRun24.innerHTML = \`<span style="color:#10b981;">&infin; Days <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">(Float)</span></span>\`;
           } else {
             const dropPerDay = Math.abs(deltaMv);
             const daysLeft = dropPerDay > 0 ? (headroomMv / dropPerDay).toFixed(1) : "999";
-            elRun24.innerHTML = \`\${daysLeft} <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">Days</span>\`;
+            elRun24.innerHTML = \`\${daysLeft} <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">Days</span>\`;
           }
         }
       } else {
-        if (elRun24) elRun24.innerHTML = \`> 14 <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">Days</span>\`;
+        if (elRun24) elRun24.innerHTML = \`> 14 <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">Days</span>\`;
         if (elDrop24) elDrop24.textContent = "Insufficient 24h baseline";
       }
 
@@ -2689,15 +2746,15 @@ let currentFlashMode = "clean";
         const avgDailyDrop = (firstMv - latestMv) / daySpan;
 
         if (avgDailyDrop <= 0) {
-          if (elRun7) elRun7.innerHTML = \`<span style="color:#10b981;">&infin; Days <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">(Stable)</span></span>\`;
+          if (elRun7) elRun7.innerHTML = \`<span style="color:#10b981;">&infin; Days <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">(Stable)</span></span>\`;
           if (elDrop7) elDrop7.textContent = \`Net Gain: +\${Math.abs(avgDailyDrop).toFixed(1)} mV/day\`;
         } else {
           const daysLeft = (headroomMv / avgDailyDrop).toFixed(1);
-          if (elRun7) elRun7.innerHTML = \`\${daysLeft} <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">Days</span>\`;
+          if (elRun7) elRun7.innerHTML = \`\${daysLeft} <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">Days</span>\`;
           if (elDrop7) elDrop7.textContent = \`Avg drop: \${avgDailyDrop.toFixed(1)} mV/day\`;
         }
       } else {
-        if (elRun7) elRun7.innerHTML = \`~ 21 <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">Days</span>\`;
+        if (elRun7) elRun7.innerHTML = \`~ 21 <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">Days</span>\`;
         if (elDrop7) elDrop7.textContent = "Estimated nominal autonomy";
       }
 
@@ -2712,15 +2769,15 @@ let currentFlashMode = "clean";
         const avgDailyDrop = (firstMv - latestMv) / daySpan;
 
         if (avgDailyDrop <= 0) {
-          if (elRun30) elRun30.innerHTML = \`<span style="color:#10b981;">&infin; Days <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">(Float)</span></span>\`;
+          if (elRun30) elRun30.innerHTML = \`<span style="color:#10b981;">&infin; Days <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">(Float)</span></span>\`;
           if (elDrop30) elDrop30.textContent = "Daily Solar Replenishment";
         } else {
           const daysLeft = (headroomMv / avgDailyDrop).toFixed(1);
-          if (elRun30) elRun30.innerHTML = \`\${daysLeft} <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">Days</span>\`;
+          if (elRun30) elRun30.innerHTML = \`\${daysLeft} <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">Days</span>\`;
           if (elDrop30) elDrop30.textContent = \`30d Trend: \${avgDailyDrop.toFixed(1)} mV/day\`;
         }
       } else {
-        if (elRun30) elRun30.innerHTML = \`&infin; <span style="font-size:0.85rem;font-weight:normal;color:#8b949e;">Days (Solar)</span>\`;
+        if (elRun30) elRun30.innerHTML = \`&infin; <span style="font-size:0.85rem;font-weight:normal;color:var(--text-muted);">Days (Solar)</span>\`;
         if (elDrop30) elDrop30.textContent = "Solar float replenishment";
       }
 
@@ -2761,11 +2818,11 @@ let currentFlashMode = "clean";
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           scales: {
-            x: { grid: { color: "#21262d" }, ticks: { maxTicksLimit: 8, color: "#8b949e" } },
-            y: { min: yMin, max: yMax, grid: { color: "#21262d" }, ticks: { color: "#8b949e" }, title: { display: true, text: "Battery (V)", color: "#10b981" } }
+            x: { grid: { color: cssVar("--grid") }, ticks: { maxTicksLimit: 8, color: cssVar("--text-muted") } },
+            y: { min: yMin, max: yMax, grid: { color: cssVar("--grid") }, ticks: { color: cssVar("--text-muted") }, title: { display: true, text: "Battery (V)", color: "#10b981" } }
           },
           plugins: {
-            legend: { labels: { color: "#f0f6fc" } },
+            legend: { labels: { color: cssVar("--text") } },
             tooltip: {
               callbacks: {
                 label: (ctx) => {
@@ -2853,6 +2910,10 @@ let currentFlashMode = "clean";
 
       const cfg = metricLabels[metric];
 
+      const pal = isLightTheme()
+        ? { today: "#D97706", todayFill: "rgba(217, 119, 6, 0.08)", yesterday: "#0284C7", ago2: "rgba(100, 116, 139, 0.65)" }
+        : { today: "#F59E0B", todayFill: "rgba(245, 158, 11, 0.10)", yesterday: "#22D3EE", ago2: "rgba(148, 163, 184, 0.65)" };
+
       if (overlayChart) overlayChart.destroy();
 
       overlayChart = new Chart(ctx, {
@@ -2862,29 +2923,36 @@ let currentFlashMode = "clean";
             {
               label: "Today",
               data: dayToday,
-              borderColor: "#f59e0b",
-              backgroundColor: "rgba(245, 158, 11, 0.1)",
-              borderWidth: 3,
+              borderColor: pal.today,
+              backgroundColor: pal.todayFill,
+              fill: true,
+              borderWidth: 2.75,
               tension: 0.3,
-              pointRadius: 2
+              pointRadius: 2,
+              pointHoverRadius: 5,
+              order: 0
             },
             {
               label: "Yesterday",
               data: dayYesterday,
-              borderColor: "#3b82f6",
-              borderDash: [4, 4],
-              borderWidth: 2,
+              borderColor: pal.yesterday,
+              borderDash: [6, 4],
+              borderWidth: 1.75,
               tension: 0.3,
-              pointRadius: 1
+              pointRadius: 0,
+              pointHoverRadius: 3,
+              order: 1
             },
             {
               label: "2 Days Ago",
               data: day2Ago,
-              borderColor: "#a855f7",
-              borderDash: [2, 2],
+              borderColor: pal.ago2,
+              borderDash: [2, 3],
               borderWidth: 1.5,
               tension: 0.3,
-              pointRadius: 1
+              pointRadius: 0,
+              pointHoverRadius: 3,
+              order: 2
             }
           ]
         },
@@ -2897,27 +2965,27 @@ let currentFlashMode = "clean";
               type: "linear",
               min: 0,
               max: 24,
-              grid: { color: "#21262d" },
+              grid: { color: cssVar("--grid") },
               ticks: {
                 stepSize: 2,
                 callback: (v) => {
                   const h = Math.floor(v);
                   return (h < 10 ? "0" + h : h) + ":00";
                 },
-                color: "#8b949e"
+                color: cssVar("--text-muted")
               },
-              title: { display: true, text: "Time of Day (00:00 - 24:00)", color: "#8b949e" }
+              title: { display: true, text: "Time of Day (00:00 - 24:00)", color: cssVar("--text-muted") }
             },
             y: {
               min: cfg.yMin,
               max: cfg.yMax,
-              grid: { color: "#21262d" },
-              ticks: { color: "#8b949e" },
-              title: { display: true, text: cfg.label, color: "#8b949e" }
+              grid: { color: cssVar("--grid") },
+              ticks: { color: cssVar("--text-muted") },
+              title: { display: true, text: cfg.label, color: cssVar("--text-muted") }
             }
           },
           plugins: {
-            legend: { labels: { color: "#f0f6fc" } },
+            legend: { labels: { color: cssVar("--text") } },
             tooltip: {
               callbacks: {
                 title: (items) => {
@@ -3048,16 +3116,16 @@ let currentFlashMode = "clean";
           interaction: { mode: "index", intersect: false },
           scales: {
             x: {
-              grid: { color: "#21262d" },
-              ticks: { maxTicksLimit: 12, color: "#8b949e" }
+              grid: { color: cssVar("--grid") },
+              ticks: { maxTicksLimit: 12, color: cssVar("--text-muted") }
             },
             y: {
               position: "left",
               min: 0,
               max: voltYMax,
-              grid: { color: "#21262d" },
-              ticks: { color: "#8b949e" },
-              title: { display: true, text: "Voltage (V)", color: "#8b949e" }
+              grid: { color: cssVar("--grid") },
+              ticks: { color: cssVar("--text-muted") },
+              title: { display: true, text: "Voltage (V)", color: cssVar("--text-muted") }
             },
             y1: {
               position: "right",
@@ -3077,7 +3145,7 @@ let currentFlashMode = "clean";
             }
           },
           plugins: {
-            legend: { labels: { color: "#f0f6fc" } }
+            legend: { labels: { color: cssVar("--text") } }
           }
         }
       });
@@ -3377,11 +3445,11 @@ let currentFlashMode = "clean";
           responsive: true,
           maintainAspectRatio: false,
           scales: {
-            x: { stacked: true, grid: { color: "#21262d" }, ticks: { maxTicksLimit: range === "month" ? 15 : (range === "week" ? 14 : 12), color: "#8b949e" } },
-            y: { stacked: true, grid: { color: "#21262d" }, ticks: { color: "#8b949e" }, title: { display: true, text: "Active Time (ms)", color: "#8b949e" } }
+            x: { stacked: true, grid: { color: cssVar("--grid") }, ticks: { maxTicksLimit: range === "month" ? 15 : (range === "week" ? 14 : 12), color: cssVar("--text-muted") } },
+            y: { stacked: true, grid: { color: cssVar("--grid") }, ticks: { color: cssVar("--text-muted") }, title: { display: true, text: "Active Time (ms)", color: cssVar("--text-muted") } }
           },
           plugins: {
-            legend: { labels: { color: "#f0f6fc" } }
+            legend: { labels: { color: cssVar("--text") } }
           }
         }
       });
@@ -3875,7 +3943,7 @@ let currentFlashMode = "clean";
       ctx.scale(dpr, dpr);
 
       // Background
-      ctx.fillStyle = "#0d1117";
+      ctx.fillStyle = cssVar("--bg-inset");
       ctx.fillRect(0, 0, width, height);
 
       const margin = { left: 54, right: 18, top: 22, bottom: 26 };
@@ -3928,7 +3996,7 @@ let currentFlashMode = "clean";
       ctx.textAlign = "left";
       ctx.textBaseline = "bottom";
 
-      ctx.fillStyle = "#8b949e";
+      ctx.fillStyle = cssVar("--text-muted");
       ctx.fillText("2.4 GHz SPECTRUM — PAST 24 HOURS (FAR RIGHT = LAST 30 MIN)", margin.left, margin.top - 5);
 
       ctx.fillStyle = "#f59e0b";
@@ -3948,7 +4016,7 @@ let currentFlashMode = "clean";
             ctx.fillStyle = "#10141a"; // Future slot: dimmed
             ctx.fillRect(x, y, cellW, cellH);
           } else if (item.val === 0) {
-            ctx.fillStyle = "#161b22"; // Active slot with 0 packets/devices
+            ctx.fillStyle = cssVar("--card-bg"); // Active slot with 0 packets/devices
             ctx.fillRect(x, y, cellW, cellH);
           } else {
             const isBle = (item.meta.type === "ble_today" || item.meta.type === "ble_7d");
@@ -3964,7 +4032,7 @@ let currentFlashMode = "clean";
       ctx.font = "9px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillStyle = "#8b949e";
+      ctx.fillStyle = cssVar("--text-muted");
 
       for (let c = 0; c < numCols; c += 6) {
         const x = margin.left + c * (cellW + gapX) + cellW / 2;
@@ -3983,7 +4051,7 @@ let currentFlashMode = "clean";
         const y = rowYPositions[r] + cellH / 2;
         const meta = rowMeta[r];
         if (meta.group === 0) {
-          ctx.fillStyle = (r === 13) ? "#38bdf8" : "#8b949e";
+          ctx.fillStyle = (r === 13) ? "#38bdf8" : cssVar("--text-muted");
         } else if (meta.group === 1) {
           ctx.fillStyle = "#f59e0b";
         } else {
@@ -3995,7 +4063,7 @@ let currentFlashMode = "clean";
       // Draw Lower Section Diurnal 0:00 - 24:00 X-Axis Ticks (below row 27)
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillStyle = "#8b949e";
+      ctx.fillStyle = cssVar("--text-muted");
 
       for (let c = 0; c < numCols; c += 6) {
         const x = margin.left + c * (cellW + gapX) + cellW / 2;
