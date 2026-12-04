@@ -465,7 +465,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="title-area">
         <h1>
           <span>☀️</span> Solar Telemetry Fleet
-          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.1.12</span>
+          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.1.13</span>
         </h1>
         <div class="subtitle" id="station-subtitle">Connecting to Cloudflare D1 Edge Ingestion...</div>
       </div>
@@ -733,9 +733,9 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <p>ESP32 Solar Telemetry Fleet &bull; Minimal SPIFFS &bull; Dual OTA &bull; Cloudflare Edge &amp; D1 Database</p>
       <p>
         <a href="https://github.com/kreier/solar" target="_blank">kreier/solar on GitHub</a> &bull;
-        <span>Website v1.1.12</span> &bull;
-        <span>Firmware v<span id="fw-version">1.1.12</span> (Stable)</span> &bull;
-        <span class="badge badge-amber" style="padding:0.1rem 0.4rem;">v1.1.12 Canary</span> &bull;
+        <span>Website v1.1.13</span> &bull;
+        <span>Firmware v<span id="fw-version">1.1.13</span> (Stable)</span> &bull;
+        <span class="badge badge-amber" style="padding:0.1rem 0.4rem;">v1.1.13 Canary</span> &bull;
         <a href="javascript:void(0)" onclick="openFlashModal()">Web Firmware Flasher</a>
       </p>
     </footer>
@@ -747,7 +747,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="modal-header">
         <div class="modal-title">
           <span>⚡ Web Firmware Installer</span>
-          <span class="badge badge-amber" id="modal-ver-badge">v1.1.12 Canary</span>
+          <span class="badge badge-amber" id="modal-ver-badge">v1.1.13 Canary</span>
         </div>
         <button class="modal-close-btn" onclick="closeFlashModal()" title="Close dialog">✕</button>
       </div>
@@ -859,8 +859,8 @@ export function renderDashboardHtml(workerUrl?: string): string {
               <div>
                 <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Firmware Version:</label>
                 <select id="otaFwSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:#0d1117;color:#f0f6fc;border:1px solid #30363d;border-radius:6px;">
-                  <option value="1.1.12-canary" selected>v1.1.12 Canary (Latest: Calibrated ADC, Ohmic Load, RTC Uptime)</option>
-                  <option value="1.1.12">v1.1.12 Stable</option>
+                  <option value="1.1.13-canary" selected>v1.1.13 Canary (Latest: Wi-Fi Fallback, Ring Buffer, Live Last Seen)</option>
+                  <option value="1.1.13">v1.1.13 Stable</option>
                   <option value="1.1.11-canary">v1.1.11 Canary (RF Congestion Bar Graph, Rolling 24h)</option>
                   <option value="1.1.9-canary">v1.1.9 Canary (CH 12-13 VN, 48Ω Load)</option>
                   <option value="1.1.8-canary">v1.1.8 Canary</option>
@@ -928,8 +928,8 @@ export function renderDashboardHtml(workerUrl?: string): string {
             <div>
               <label style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:0.3rem;color:var(--text-muted);">Firmware Release Channel:</label>
               <select id="flasherVerSelect" style="width:100%;" onchange="updateFlasherManifest()">
-                <option value="1.1.12-canary" selected>v1.1.12 Canary (Calibrated ADC, Ohmic Load, RTC Uptime)</option>
-                <option value="1.1.12">v1.1.12 Stable</option>
+                <option value="1.1.13-canary" selected>v1.1.13 Canary (Wi-Fi Fallback, Ring Buffer, Live Last Seen)</option>
+                <option value="1.1.13">v1.1.13 Stable</option>
                 <option value="1.1.11-canary">v1.1.11 Canary (RF Congestion Bar Graph, Rolling 24h Spectrum)</option>
                 <option value="1.1.9-canary">v1.1.9 Canary (Channels 12-13 VN Wi-Fi, 48Ω Static Ohmic Power)</option>
                 <option value="1.1.8-canary">v1.1.8 Canary (Robust Multi-Manifest, Non-Destructive Update, Coredump Partition)</option>
@@ -2403,7 +2403,7 @@ let currentFlashMode = "clean";
           try { renderRfHeatmap(cachedHistory); } catch(e) { console.error("renderRfHeatmap error:", e); }
         }
 
-        const nodeFw = (data.station && data.station.firmware_version) ? ("Node FW v" + data.station.firmware_version) : "Node FW v1.1.12";
+        const nodeFw = (data.station && data.station.firmware_version) ? ("Node FW v" + data.station.firmware_version) : "Node FW v1.1.13";
         const canaryBadge = (data.station && data.station.is_canary) ? " <span class='badge badge-blue'>Canary</span>" : "";
         const uptimeVal = (data.station?.uptime_s !== undefined && data.station?.uptime_s !== null && data.station.uptime_s > 0)
           ? data.station.uptime_s

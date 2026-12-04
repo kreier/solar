@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.13] - 2026-12-04
+
+### Fixed & Enhanced
+- **Wi-Fi Fast-Connect Stale Cache Recovery**:
+  - Added a 6-second fast-connect timeout when using cached `rtc_channel` and `rtc_bssid` in `connectToWiFi()`.
+  - If fast-connect fails (e.g., AP rebooted onto a different channel or BSSID), `rtc_channel` and `rtc_bssid` are cleared and the node immediately falls back to a full-channel scan, preventing permanent offline lockups.
+- **48-Slot RTC Rotating Buffer for Failed Uploads**:
+  - Replaced the fixed 6-slot `rtc_samples` array with a 48-slot (8 hours at 10-minute intervals) ring buffer in RTC Slow Memory (`rtc_samples`, `rtc_sample_head`, `rtc_sample_count`).
+  - Unsent measurements (both Low Power and Active/Verbose/Monitor modes) are retained when Wi-Fi or HTTP upload fails, and cleared only after HTTP `200`/`201`.
+- **64-Bit Uptime & Accurate Batch Timestamps**:
+  - Updated `getRtcUptimeSeconds()` to `uint64_t` and included `uptime_s` in each `BufferedSample` so `worker/src/db.ts` reconstructs exact historical timestamps using `(payload.uptime_s - sample.uptime_s)` in a single `D1.batch()` call.
+- **Web UI Live `last seen` & Version Bump**:
+  - Added a live-updating `last seen: X min/h ago` indicator next to `telemetry points recorded` in both `worker/src/frontend.ts` and `docs/index.html`.
+  - Bumped `STABLE_VERSION = "1.1.13"` and `CANARY_VERSION = "1.1.13-canary"`.
+
 ## [1.1.12] - 2026-11-23
 
 ### Fixed & Enhanced
