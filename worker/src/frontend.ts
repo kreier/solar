@@ -591,7 +591,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="chart-header">
         <div>
           <div class="chart-title">3-Day Diurnal Overlay (0:00 — 24:00)</div>
-          <div class="subtitle">Comparing diurnal curves across the last 3 days (Extended Temp Range 10–75°C)</div>
+          <div class="subtitle">Comparing diurnal curves across the last 3 days (Y-axis auto-scaled to the last 3 days of data)</div>
         </div>
         <div class="btn-group" id="overlay-metric-toggle">
           <button class="active" data-metric="solar">Solar Voltage</button>
@@ -609,8 +609,14 @@ export function renderDashboardHtml(workerUrl?: string): string {
     <div class="chart-section">
       <div class="chart-header">
         <div>
-          <div class="chart-title">Continuous Telemetry Timeline (Last 3 Days)</div>
-          <div class="subtitle">Solar panel, LiPo battery voltage, and local enclosure temperature</div>
+          <div class="chart-title">Continuous Telemetry Timeline</div>
+          <div class="subtitle" id="history-subtitle">Solar panel, LiPo battery voltage, and local enclosure temperature</div>
+        </div>
+        <div class="btn-group" id="history-range-toggle">
+          <button class="active" data-range="recent" data-days="0">Recent (30)</button>
+          <button data-range="day" data-days="1">1 Day</button>
+          <button data-range="week" data-days="7">1 Week</button>
+          <button data-range="month" data-days="30">1 Month</button>
         </div>
       </div>
       <div class="chart-container">
@@ -1174,6 +1180,7 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
     let activeMetric = "solar";
     let batteryRangeDays = 1;
     let benchmarkRange = "recent";
+    let historyRange = "recent";
 
     let overlayChart = null;
     let historyChart = null;
@@ -1216,6 +1223,15 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
           btn.classList.add("active");
           batteryRangeDays = parseInt(btn.dataset.days, 10);
           await loadBatteryHistory(currentStationId, batteryRangeDays);
+        });
+      });
+
+      document.querySelectorAll("#history-range-toggle button").forEach(btn => {
+        btn.addEventListener("click", async (e) => {
+          document.querySelectorAll("#history-range-toggle button").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          historyRange = btn.dataset.range;
+          await loadTimelineHistory(currentStationId, historyRange, parseInt(btn.dataset.days, 10));
         });
       });
 
@@ -2385,7 +2401,8 @@ let currentFlashMode = "clean";
         currentStationRecord = data.station || null;
         try { updateSummaryCards(data.station, cachedHistory[cachedHistory.length - 1]); } catch(e) { console.error("updateSummaryCards error:", e); }
         try { renderOverlayChart(cachedHistory, activeMetric); } catch(e) { console.error("renderOverlayChart error:", e); }
-        try { renderHistoryChart(cachedHistory); } catch(e) { console.error("renderHistoryChart error:", e); }
+        try { renderHistoryChart(cachedHistory, historyRange); } catch(e) { console.error("renderHistoryChart error:", e); }
+        if (historyRange === "month") { loadTimelineHistory(stationId, historyRange, 30); }
         try { renderTimingChart(cachedHistory, benchmarkRange); } catch(e) { console.error("renderTimingChart error:", e); }
         try { renderBatteryAnalytics(cachedHistory); } catch(e) { console.error("renderBatteryAnalytics error:", e); }
 
@@ -2438,6 +2455,25 @@ let currentFlashMode = "clean";
         console.warn("Failed to fetch extended battery history, falling back to cached telemetry:", e);
       }
       renderBatteryAnalytics(cachedHistory);
+    }
+
+    async function loadTimelineHistory(stationId, range, days) {
+      if (!stationId) return;
+      if (days <= 7) {
+        renderHistoryChart(cachedHistory, range);
+        return;
+      }
+      try {
+        const resp = await fetch(API_BASE + "/api/history?station_id=" + encodeURIComponent(stationId) + "&days=" + days);
+        if (resp.ok) {
+          const data = await resp.json();
+          renderHistoryChart(data.measurements || [], range);
+          return;
+        }
+      } catch (e) {
+        console.warn("Failed to fetch extended timeline data, falling back:", e);
+      }
+      renderHistoryChart(cachedHistory, range);
     }
 
     async function loadBenchmarkHistory(stationId, range, days) {
@@ -2757,6 +2793,11 @@ let currentFlashMode = "clean";
 
       let maxRecordedTemp = 0;
 
+      records = (records || []).filter(r => {
+        const t = new Date(r.timestamp).getTime();
+        return Math.floor((todayStart + oneDayMs - 1 - t) / oneDayMs) <= 2;
+      });
+
       records.forEach(r => {
         const t = new Date(r.timestamp).getTime();
         const diffDays = Math.floor((todayStart + oneDayMs - 1 - t) / oneDayMs);
@@ -2782,22 +2823,32 @@ let currentFlashMode = "clean";
 
       [dayToday, dayYesterday, day2Ago].forEach(arr => arr.sort((a, b) => a.x - b.x));
 
-      // Dynamic Y-axis limits ensuring auto-scale relative to data shown (last 3 days)
-      const maxSolar = Math.max(...records.map(r => r.solar_v || ((r.solar_mv || 0) / 1000.0)), 0);
-      const solarYMax = computeVoltageMax(maxSolar);
-
-      const maxPower = Math.max(...records.map(r => extractPowerMw(r)), 0);
-      const powerYMax = computePowerMax(maxPower);
-
-      const minTemp = Math.min(...records.map(r => (typeof r.temp_c === "number" ? r.temp_c : 100)), 20);
-      const tempYMin = Math.max(0, Math.min(10, Math.floor((minTemp - 5) / 5) * 5));
-      const tempYMax = Math.max(35, Math.ceil((maxRecordedTemp + 3) / 5) * 5);
+      // Auto-scale Y axis to min/max of the plotted data (last 3 days) with padding
+      function autoRange(vals, minSpan, decimals) {
+        vals = vals.filter(v => typeof v === "number" && isFinite(v));
+        if (!vals.length) return { min: 0, max: 1 };
+        let lo = Math.min(...vals), hi = Math.max(...vals);
+        let span = hi - lo;
+        if (span < minSpan) { const c = (hi + lo) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; span = minSpan; }
+        const pad = span * 0.1;
+        lo -= pad; hi += pad;
+        const f = Math.pow(10, decimals);
+        return { min: Math.floor(lo * f) / f, max: Math.ceil(hi * f) / f };
+      }
+      const pts = dayToday.concat(dayYesterday, day2Ago).map(p => p.y);
+      const rangeByMetric = {
+        solar: autoRange(pts, 0.5, 1),
+        power: autoRange(pts, 10, 0),
+        lipo: autoRange(pts, 0.1, 2),
+        temp: autoRange(pts, 2, 1)
+      };
+      const ar = rangeByMetric[metric] || { min: 0, max: 1 };
 
       const metricLabels = {
-        solar: { label: "Solar Panel Voltage (V)", unit: "V", yMin: 0, yMax: solarYMax },
-        power: { label: "Solar Panel Power (mW)", unit: "mW", yMin: 0, yMax: powerYMax },
-        lipo:  { label: "LiPo Battery Voltage (V)", unit: "V", yMin: 3.0, yMax: 4.4 },
-        temp:  { label: "Temperature (°C)", unit: "°C", yMin: tempYMin, yMax: tempYMax }
+        solar: { label: "Solar Panel Voltage (V)", unit: "V", yMin: ar.min, yMax: ar.max },
+        power: { label: "Solar Panel Power (mW)", unit: "mW", yMin: ar.min, yMax: ar.max },
+        lipo:  { label: "LiPo Battery Voltage (V)", unit: "V", yMin: ar.min, yMax: ar.max },
+        temp:  { label: "Temperature (°C)", unit: "°C", yMin: ar.min, yMax: ar.max }
       };
 
       const cfg = metricLabels[metric];
@@ -2884,13 +2935,50 @@ let currentFlashMode = "clean";
       });
     }
 
-    function renderHistoryChart(records) {
+    function renderHistoryChart(records, range) {
+      range = range || historyRange || "recent";
       const ctx = document.getElementById("historyChart").getContext("2d");
+
+      records = (records || []).slice().sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+      if (range === "recent") {
+        records = records.slice(-30);
+      } else {
+        const spanDays = range === "day" ? 1 : (range === "week" ? 7 : 30);
+        const cutoff = Date.now() - spanDays * 24 * 60 * 60 * 1000;
+        records = records.filter(r => new Date(r.timestamp).getTime() >= cutoff);
+        // Downsample by bucket-averaging to keep the chart responsive
+        const maxPts = 400;
+        if (records.length > maxPts) {
+          const size = Math.ceil(records.length / maxPts);
+          const out = [];
+          for (let i = 0; i < records.length; i += size) {
+            const chunk = records.slice(i, i + size);
+            const avg = (f) => {
+              const v = chunk.map(f).filter(x => typeof x === "number" && !isNaN(x));
+              return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+            };
+            out.push({
+              timestamp: chunk[Math.floor(chunk.length / 2)].timestamp,
+              solar_v: avg(r => r.solar_v || (r.solar_mv / 1000.0)),
+              power_mw: avg(r => extractPowerMw(r)),
+              lipo_v: avg(r => r.lipo_v || (r.lipo_mv / 1000.0)),
+              temp_c: avg(r => r.temp_c)
+            });
+          }
+          records = out;
+        }
+      }
+      const subEl = document.getElementById("history-subtitle");
+      if (subEl) {
+        const names = { recent: "Most recent 30 transmissions", day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days" };
+        subEl.textContent = names[range] + " • Solar panel, LiPo battery voltage, and local enclosure temperature";
+      }
 
       const labels = records.map(r => {
         const d = new Date(r.timestamp);
-        return d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " +
-               d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        if (range === "day") return time;
+        return d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
       });
 
       const solarData = records.map(r => r.solar_v || (r.solar_mv / 1000.0));
