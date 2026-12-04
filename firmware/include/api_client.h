@@ -12,11 +12,12 @@
 #include "monitor_manager.h"
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.1.8"
+#define FIRMWARE_VERSION "1.1.13"
 #endif
 
 struct BufferedSample {
     uint32_t boot_count;
+    uint64_t uptime_s;
     int solar_mv;
     int lipo_mv;
     float temp_c;
@@ -159,7 +160,8 @@ public:
                                 const SolarConfig &config, const AdcReadings &readings,
                                 const Ina3221Readings &inaReadings, CycleTimer &timer,
                                 const BufferedSample *batchSamples = nullptr, uint8_t batchCount = 0,
-                                const MonitorMetrics *monitor = nullptr) {
+                                const MonitorMetrics *monitor = nullptr,
+                                uint8_t batchHead = 0, uint8_t batchCapacity = 0) {
         if (WiFi.status() != WL_CONNECTED) {
             Serial.println(F("[API] Cannot upload: WiFi not connected"));
             return false;
@@ -280,34 +282,40 @@ public:
             monObj["ble_unique_devices"] = monitor->ble_unique_count;
         }
 
-        // Batch samples from RTC memory (for Minimal Energy 1-hour upload mode)
+        // Batch samples from RTC rotating buffer (oldest to newest)
         if (batchSamples != nullptr && batchCount > 0) {
             JsonArray batchArr = doc["batch_samples"].to<JsonArray>();
+            uint8_t startIdx = (batchCapacity > 0)
+                ? (uint8_t)((batchHead + batchCapacity - batchCount) % batchCapacity)
+                : 0;
             for (uint8_t i = 0; i < batchCount; i++) {
+                uint8_t idx = (batchCapacity > 0) ? (uint8_t)((startIdx + i) % batchCapacity) : i;
+                const BufferedSample &sample = batchSamples[idx];
                 JsonObject s = batchArr.add<JsonObject>();
-                s["boot_count"] = batchSamples[i].boot_count;
-                s["solar_mv"] = batchSamples[i].solar_mv;
-                s["lipo_mv"] = batchSamples[i].lipo_mv;
-                s["temp_c"] = batchSamples[i].temp_c;
-                s["power_mw"] = serialized(String(batchSamples[i].power_mw, 2));
+                s["boot_count"] = sample.boot_count;
+                s["uptime_s"] = sample.uptime_s;
+                s["solar_mv"] = sample.solar_mv;
+                s["lipo_mv"] = sample.lipo_mv;
+                s["temp_c"] = sample.temp_c;
+                s["power_mw"] = serialized(String(sample.power_mw, 2));
 
-                if (batchSamples[i].has_ina) {
+                if (sample.has_ina) {
                     JsonObject sIna = s["ina3221"].to<JsonObject>();
                     JsonObject bCh1 = sIna["ch1_solar"].to<JsonObject>();
-                    bCh1["voltage_v"] = serialized(String(batchSamples[i].ch1_solar_v, 3));
-                    bCh1["current_ma"] = serialized(String(batchSamples[i].ch1_solar_ma, 2));
-                    bCh1["power_mw"] = serialized(String(batchSamples[i].ch1_solar_mw, 2));
+                    bCh1["voltage_v"] = serialized(String(sample.ch1_solar_v, 3));
+                    bCh1["current_ma"] = serialized(String(sample.ch1_solar_ma, 2));
+                    bCh1["power_mw"] = serialized(String(sample.ch1_solar_mw, 2));
 
                     JsonObject bCh2 = sIna["ch2_bat"].to<JsonObject>();
-                    bCh2["voltage_v"] = serialized(String(batchSamples[i].ch2_bat_v, 3));
-                    bCh2["current_ma"] = serialized(String(batchSamples[i].ch2_bat_ma, 2));
-                    bCh2["power_mw"] = serialized(String(batchSamples[i].ch2_bat_mw, 2));
+                    bCh2["voltage_v"] = serialized(String(sample.ch2_bat_v, 3));
+                    bCh2["current_ma"] = serialized(String(sample.ch2_bat_ma, 2));
+                    bCh2["power_mw"] = serialized(String(sample.ch2_bat_mw, 2));
 
                     JsonObject bCh3 = sIna["ch3_load"].to<JsonObject>();
-                    bCh3["voltage_v"] = serialized(String(batchSamples[i].ch3_load_v, 3));
-                    bCh3["current_ma"] = serialized(String(batchSamples[i].ch3_load_ma, 2));
-                    bCh3["power_mw"] = serialized(String(batchSamples[i].ch3_load_mw, 2));
-                    bCh3["resistance_ohm"] = serialized(String(batchSamples[i].ch3_load_res_ohm, 1));
+                    bCh3["voltage_v"] = serialized(String(sample.ch3_load_v, 3));
+                    bCh3["current_ma"] = serialized(String(sample.ch3_load_ma, 2));
+                    bCh3["power_mw"] = serialized(String(sample.ch3_load_mw, 2));
+                    bCh3["resistance_ohm"] = serialized(String(sample.ch3_load_res_ohm, 1));
                 }
             }
         }
