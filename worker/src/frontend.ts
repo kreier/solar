@@ -2871,7 +2871,7 @@ let currentFlashMode = "clean";
           if (val > maxRecordedTemp) maxRecordedTemp = val;
         }
 
-        const pt = { x: hourOfDay, y: Number(val.toFixed(2)) };
+        const pt = { x: hourOfDay, y: Number(val.toFixed((metric === "solar" || metric === "lipo") ? 3 : 2)) };
 
         if (diffDays === 0) dayToday.push(pt);
         else if (diffDays === 1) dayYesterday.push(pt);
@@ -3054,17 +3054,24 @@ let currentFlashMode = "clean";
       const lipoData  = records.map(r => r.lipo_v  || (r.lipo_mv  / 1000.0));
       const tempData  = records.map(r => r.temp_c);
 
-      const maxSolar = Math.max(...solarData.filter(v => typeof v === "number" && !isNaN(v)), 0);
-      const maxLipo  = Math.max(...lipoData.filter(v => typeof v === "number" && !isNaN(v)), 0);
-      const voltYMax = computeVoltageMax(Math.max(maxSolar, maxLipo));
+      const finite = arr => arr.filter(v => typeof v === "number" && isFinite(v));
+      function fitRange(vals, minSpan, decimals) {
+        vals = finite(vals);
+        if (!vals.length) return { min: 0, max: 1 };
+        let lo = Math.min(...vals), hi = Math.max(...vals);
+        let span = hi - lo;
+        if (span < minSpan) { const c = (hi + lo) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; span = minSpan; }
+        const pad = span * 0.1;
+        const f = Math.pow(10, decimals);
+        return { min: Math.floor((lo - pad) * f) / f, max: Math.ceil((hi + pad) * f) / f };
+      }
 
-      const maxPower = Math.max(...powerData.filter(v => typeof v === "number" && !isNaN(v)), 0);
-      const powerYMax = computePowerMax(maxPower);
-
-      const maxTemp = Math.max(...tempData.filter(v => typeof v === "number" && !isNaN(v)), 0);
-      const minTemp = Math.min(...tempData.filter(v => typeof v === "number" && !isNaN(v)), 20);
-      const tempYMin = Math.max(0, Math.min(10, Math.floor((minTemp - 5) / 5) * 5));
-      const tempYMax = Math.max(35, Math.ceil((maxTemp + 3) / 5) * 5);
+      // Solar voltage and power always start at zero; max follows the data shown
+      const solarYMax = computeVoltageMax(Math.max(...finite(solarData), 0));
+      const powerYMax = computePowerMax(Math.max(...finite(powerData), 0));
+      // LiPo (own voltage axis) and temperature: min/max follow the data shown
+      const lipoRange = fitRange(lipoData, 0.1, 3);
+      const tempRange = fitRange(tempData, 2, 1);
 
       if (historyChart) historyChart.destroy();
 
@@ -3095,7 +3102,7 @@ let currentFlashMode = "clean";
               label: "LiPo Battery (V)",
               data: lipoData,
               borderColor: "#10b981",
-              yAxisID: "y",
+              yAxisID: "y3",
               tension: 0.2,
               pointRadius: 1
             },
@@ -3122,15 +3129,23 @@ let currentFlashMode = "clean";
             y: {
               position: "left",
               min: 0,
-              max: voltYMax,
+              max: solarYMax,
               grid: { color: cssVar("--grid") },
-              ticks: { color: cssVar("--text-muted") },
-              title: { display: true, text: "Voltage (V)", color: cssVar("--text-muted") }
+              ticks: { color: "#f59e0b" },
+              title: { display: true, text: "Solar Voltage (V)", color: "#f59e0b" }
+            },
+            y3: {
+              position: "left",
+              min: lipoRange.min,
+              max: lipoRange.max,
+              grid: { drawOnChartArea: false },
+              ticks: { color: "#10b981", callback: v => Number(v).toFixed(3) },
+              title: { display: true, text: "LiPo Battery (V)", color: "#10b981" }
             },
             y1: {
               position: "right",
-              min: tempYMin,
-              max: tempYMax,
+              min: tempRange.min,
+              max: tempRange.max,
               grid: { drawOnChartArea: false },
               ticks: { color: "#ef4444" },
               title: { display: true, text: "Temperature (°C)", color: "#ef4444" }
@@ -3145,7 +3160,17 @@ let currentFlashMode = "clean";
             }
           },
           plugins: {
-            legend: { labels: { color: cssVar("--text") } }
+            legend: { labels: { color: cssVar("--text") } },
+            tooltip: {
+              callbacks: {
+                label: (c) => {
+                  const y = c.parsed.y;
+                  if (y == null) return c.dataset.label;
+                  const dec = (c.dataset.yAxisID === "y" || c.dataset.yAxisID === "y3") ? 3 : (c.dataset.yAxisID === "y1" ? 1 : 0);
+                  return c.dataset.label + ": " + Number(y).toFixed(dec);
+                }
+              }
+            }
           }
         }
       });
