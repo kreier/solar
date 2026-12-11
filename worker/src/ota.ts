@@ -148,7 +148,8 @@ export async function handleFirmwareDownload(filename: string, env: Env): Promis
 
   // 3. Fetch versioned or unversioned firmware binaries from GitHub Releases
   const stableVer = env.STABLE_VERSION || "1.1.13";
-  const match = filename.match(/v(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?)/);
+  const baseName = filename.replace(/\.bin$/i, "");
+  const match = baseName.match(/v(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?)/);
   const tag = match ? `v${match[1]}` : `v${stableVer}`;
 
   let releaseFilename = filename;

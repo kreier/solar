@@ -4,7 +4,8 @@ Edge-native telemetry fleet monitoring for ESP32 microcontrollers measuring sola
 
 [![Build Firmware CI](https://github.com/kreier/solar/actions/workflows/build-firmware.yml/badge.svg)](https://github.com/kreier/solar/actions/workflows/build-firmware.yml)
 [![Deploy GitHub Pages](https://github.com/kreier/solar/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/kreier/solar/actions/workflows/deploy-pages.yml)
-[![Firmware](https://img.shields.io/badge/firmware-v1.1.12-blue.svg)](firmware/)
+[![Stable Firmware](https://img.shields.io/github/v/release/kreier/solar?label=stable&color=blue)](https://github.com/kreier/solar/releases/latest)
+[![Canary Firmware](https://img.shields.io/github/v/release/kreier/solar?include_prereleases&label=canary&color=orange)](https://github.com/kreier/solar/releases)
 [![Boards](https://img.shields.io/badge/boards-ESP32%20%7C%20ESP32--S3%20%7C%20ESP32--C5-orange.svg)](firmware/)
 [![ADRs](https://img.shields.io/badge/docs-ADRs%20(6)-success.svg)](docs/adr/)
 
