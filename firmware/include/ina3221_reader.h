@@ -57,6 +57,20 @@ private:
         return (int16_t)((msb << 8) | lsb);
     }
 
+    void readChannel(uint8_t busReg, uint8_t shuntReg, float &busV, float &currentMa, float &powerMw) {
+        int16_t busRaw = readRegister16(busReg);
+        int16_t shuntRaw = readRegister16(shuntReg);
+
+        // Bus voltage: 8 mV per LSB (bits 15:3)
+        busV = (busRaw >> 3) * 0.008f;
+        if (busV < 0.0f) busV = 0.0f;
+
+        // Shunt voltage: 40 uV (0.04 mV) per LSB (bits 15:3), signed for bidirectional current
+        float shuntMv = (shuntRaw >> 3) * 0.040f;
+        currentMa = shuntMv / _r_shunt;
+        powerMw = busV * currentMa;
+    }
+
 public:
     Ina3221Reader() : _addr(INA3221_DEFAULT_ADDR), _r_shunt(0.100f), _initialized(false) {}
 
@@ -100,46 +114,20 @@ public:
         res.present = true;
 
         // 1. Channel 1: Solar Panel
-        int16_t ch1BusRaw = readRegister16(INA3221_REG_CH1_BUS);
-        int16_t ch1ShuntRaw = readRegister16(INA3221_REG_CH1_SHUNT);
-
-        // Bus voltage: 8 mV per LSB (bits 15:3)
-        res.ch1_solar_v = ((ch1BusRaw >> 3) * 0.008f);
-        if (res.ch1_solar_v < 0.0f) res.ch1_solar_v = 0.0f;
-
-        // Shunt voltage: 40 uV (0.04 mV) per LSB (bits 15:3)
-        float ch1ShuntMv = (ch1ShuntRaw >> 3) * 0.040f;
-        res.ch1_solar_ma = ch1ShuntMv / _r_shunt;
-        if (res.ch1_solar_ma < 0.0f) res.ch1_solar_ma = 0.0f;
-        res.ch1_solar_mw = res.ch1_solar_v * res.ch1_solar_ma;
+        readChannel(INA3221_REG_CH1_BUS, INA3221_REG_CH1_SHUNT,
+                    res.ch1_solar_v, res.ch1_solar_ma, res.ch1_solar_mw);
 
         // 2. Channel 2: Battery / Aux Channel
-        int16_t ch2BusRaw = readRegister16(INA3221_REG_CH2_BUS);
-        int16_t ch2ShuntRaw = readRegister16(INA3221_REG_CH2_SHUNT);
-
-        res.ch2_bat_v = ((ch2BusRaw >> 3) * 0.008f);
-        if (res.ch2_bat_v < 0.0f) res.ch2_bat_v = 0.0f;
-
-        float ch2ShuntMv = (ch2ShuntRaw >> 3) * 0.040f;
-        res.ch2_bat_ma = ch2ShuntMv / _r_shunt;
-        if (res.ch2_bat_ma < 0.0f) res.ch2_bat_ma = 0.0f;
-        res.ch2_bat_mw = res.ch2_bat_v * res.ch2_bat_ma;
+        readChannel(INA3221_REG_CH2_BUS, INA3221_REG_CH2_SHUNT,
+                    res.ch2_bat_v, res.ch2_bat_ma, res.ch2_bat_mw);
 
         // 3. Channel 3: Connected Load
-        int16_t ch3BusRaw = readRegister16(INA3221_REG_CH3_BUS);
-        int16_t ch3ShuntRaw = readRegister16(INA3221_REG_CH3_SHUNT);
+        readChannel(INA3221_REG_CH3_BUS, INA3221_REG_CH3_SHUNT,
+                    res.ch3_load_v, res.ch3_load_ma, res.ch3_load_mw);
 
-        res.ch3_load_v = ((ch3BusRaw >> 3) * 0.008f);
-        if (res.ch3_load_v < 0.0f) res.ch3_load_v = 0.0f;
-
-        float ch3ShuntMv = (ch3ShuntRaw >> 3) * 0.040f;
-        res.ch3_load_ma = ch3ShuntMv / _r_shunt;
-        if (res.ch3_load_ma < 0.0f) res.ch3_load_ma = 0.0f;
-        res.ch3_load_mw = res.ch3_load_v * res.ch3_load_ma;
-
-        // Resistance R = V / I (Ohms)
-        if (res.ch3_load_ma > 0.5f) {
-            res.ch3_load_res_ohm = (res.ch3_load_v * 1000.0f) / res.ch3_load_ma;
+        // Resistance R = V / |I| (Ohms)
+        if (fabsf(res.ch3_load_ma) > 0.5f) {
+            res.ch3_load_res_ohm = (res.ch3_load_v * 1000.0f) / fabsf(res.ch3_load_ma);
         } else {
             res.ch3_load_res_ohm = 0.0f;
         }

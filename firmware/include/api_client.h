@@ -12,7 +12,7 @@
 #include "monitor_manager.h"
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.1.13"
+#define FIRMWARE_VERSION "1.2.0-canary"
 #endif
 
 struct BufferedSample {

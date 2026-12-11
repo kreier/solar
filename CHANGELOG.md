@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-11
+
+### Added & Changed
+- **Bidirectional (Negative) INA3221 Current Measurement (`v1.2.0-canary`)**:
+  - Removed the `< 0.0f` current clamp in `firmware/include/ina3221_reader.h` and refactored channel reads into `Ina3221Reader::readChannel()`, preserving signed shunt current (`mA`) and signed power (`mW = V * mA`) across CH1 (Solar), CH2 (Battery), and CH3 (Load), while computing CH3 load resistance using `fabsf(ch3_load_ma)`.
+- **INA3221 CH2 (Battery) & CH3 (Load) Curves (`Web v1.2.0`)**:
+  - Added conditional INA3221 metric toggles (`CH1 Solar (mA)`, `CH2 Bat (V)`, `CH2 Bat (mA)`, `CH3 Load (V)`, `CH3 Load (mA)`) to the 3-Day Diurnal Overlay when INA3221 telemetry is present.
+  - Added INA3221 CH1/CH2/CH3 voltage and current curves (with a dedicated auto-scaled `Current (mA)` axis supporting negative values) to the Continuous Telemetry Timeline when INA3221 telemetry is present.
+  - Updated Web UI to `Web v1.2.0` and Canary Firmware target to `1.2.0-canary`.
+
 ## [1.1.13] - 2026-12-04
 
 ### Fixed & Enhanced

@@ -483,7 +483,7 @@
       <div class="title-area">
         <h1>
           <span>☀️</span> Solar Telemetry Fleet
-          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.1.13</span>
+          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.2.0</span>
         </h1>
         <div class="subtitle" id="station-subtitle">Connecting to Cloudflare D1 Edge Ingestion...</div>
       </div>
@@ -612,11 +612,16 @@
           <div class="chart-title">3-Day Diurnal Overlay (0:00 — 24:00)</div>
           <div class="subtitle">Comparing diurnal curves across the last 3 days (Y-axis auto-scaled to the last 3 days of data)</div>
         </div>
-        <div class="btn-group" id="overlay-metric-toggle">
+        <div class="btn-group" id="overlay-metric-toggle" style="flex-wrap:wrap;">
           <button class="active" data-metric="solar">Solar Voltage</button>
           <button data-metric="power">Solar Power</button>
           <button data-metric="lipo">LiPo Battery</button>
           <button data-metric="temp">Temperature</button>
+          <button class="ina-metric-btn" data-metric="ina_ch1_ma" style="display:none;">CH1 Solar (mA)</button>
+          <button class="ina-metric-btn" data-metric="ina_ch2_v" style="display:none;">CH2 Bat (V)</button>
+          <button class="ina-metric-btn" data-metric="ina_ch2_ma" style="display:none;">CH2 Bat (mA)</button>
+          <button class="ina-metric-btn" data-metric="ina_ch3_v" style="display:none;">CH3 Load (V)</button>
+          <button class="ina-metric-btn" data-metric="ina_ch3_ma" style="display:none;">CH3 Load (mA)</button>
         </div>
       </div>
       <div class="chart-container">
@@ -758,9 +763,9 @@
       <p>ESP32 Solar Telemetry Fleet &bull; Minimal SPIFFS &bull; Dual OTA &bull; Cloudflare Edge &amp; D1 Database</p>
       <p>
         <a href="https://github.com/kreier/solar" target="_blank">kreier/solar on GitHub</a> &bull;
-        <span>Website v1.1.13</span> &bull;
+        <span>Website v1.2.0</span> &bull;
         <span>Firmware v<span id="fw-version">1.1.13</span> (Stable)</span> &bull;
-        <span class="badge badge-amber" style="padding:0.1rem 0.4rem;">v1.1.13 Canary</span> &bull;
+        <span class="badge badge-amber" style="padding:0.1rem 0.4rem;">v1.2.0-canary</span> &bull;
         <a href="javascript:void(0)" onclick="openFlashModal()">Web Firmware Flasher</a>
       </p>
     </footer>
@@ -772,7 +777,7 @@
       <div class="modal-header">
         <div class="modal-title">
           <span>⚡ Web Firmware Installer</span>
-          <span class="badge badge-amber" id="modal-ver-badge">v1.1.13 Canary</span>
+          <span class="badge badge-amber" id="modal-ver-badge">v1.2.0-canary</span>
         </div>
         <button class="modal-close-btn" onclick="closeFlashModal()" title="Close dialog">✕</button>
       </div>
@@ -884,7 +889,8 @@
               <div>
                 <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Firmware Version:</label>
                 <select id="otaFwSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:var(--bg-inset);color:var(--text);border:1px solid var(--border);border-radius:6px;">
-                  <option value="1.1.13-canary" selected>v1.1.13 Canary (Latest: Wi-Fi Fallback, Ring Buffer, Live Last Seen)</option>
+                  <option value="1.2.0-canary" selected>v1.2.0 Canary (Latest: Bidirectional INA3221 Current, CH2/CH3 Curves)</option>
+                  <option value="1.1.13-canary">v1.1.13 Canary (Wi-Fi Fallback, Ring Buffer, Live Last Seen)</option>
                   <option value="1.1.13">v1.1.13 Stable</option>
                   <option value="1.1.11-canary">v1.1.11 Canary (RF Congestion Bar Graph, Rolling 24h)</option>
                   <option value="1.1.9-canary">v1.1.9 Canary (CH 12-13 VN, 48Ω Load)</option>
@@ -953,7 +959,8 @@
             <div>
               <label style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:0.3rem;color:var(--text-muted);">Firmware Release Channel:</label>
               <select id="flasherVerSelect" style="width:100%;" onchange="updateFlasherManifest()">
-                <option value="1.1.13-canary" selected>v1.1.13 Canary (Wi-Fi Fallback, Ring Buffer, Live Last Seen)</option>
+                <option value="1.2.0-canary" selected>v1.2.0 Canary (Bidirectional INA3221 Current, CH2/CH3 Curves)</option>
+                <option value="1.1.13-canary">v1.1.13 Canary (Wi-Fi Fallback, Ring Buffer, Live Last Seen)</option>
                 <option value="1.1.13">v1.1.13 Stable</option>
                 <option value="1.1.11-canary">v1.1.11 Canary (RF Congestion Bar Graph, Rolling 24h Spectrum)</option>
                 <option value="1.1.9-canary">v1.1.9 Canary (Channels 12-13 VN Wi-Fi, 48Ω Static Ohmic Power)</option>
@@ -2325,6 +2332,7 @@ let currentFlashMode = "clean";
           "<div>Station: <b>demo</b> • Location: <b>Demo Mode</b> • <span class='badge badge-amber'>Node FW v1.1.5</span></div>" +
           "<div style='font-size:0.8rem; color:var(--text-muted); margin-top:3px;'>⏱️ Uptime: <b>7 days, 0 hours</b> • <b>1008</b> demo telemetry points recorded</div>";
         updateSummaryCards({ station_id: "demo", location: "Demo Mode", firmware_version: "1.1.5" }, mock[mock.length - 1]);
+        updateInaMetricButtons(mock);
         renderOverlayChart(mock, activeMetric);
         renderHistoryChart(mock);
         renderTimingChart(mock, benchmarkRange);
@@ -2405,18 +2413,59 @@ let currentFlashMode = "clean";
       return Math.ceil(target / 500) * 500;
     }
 
+    function parseRawPayload(r) {
+      if (!r) return null;
+      if (r._parsedRaw !== undefined) return r._parsedRaw;
+      let raw = null;
+      if (r.raw_payload) {
+        try {
+          raw = typeof r.raw_payload === "string" ? JSON.parse(r.raw_payload) : r.raw_payload;
+        } catch (_) { raw = null; }
+      }
+      r._parsedRaw = raw;
+      return raw;
+    }
+
+    function extractInaChannel(r, ch) {
+      const raw = parseRawPayload(r);
+      const ina = raw?.ina3221;
+      if (!ina) return null;
+      if (ch === 1) return ina.ch1_solar || ina.ch1 || null;
+      if (ch === 2) return ina.ch2_battery || ina.ch2_bat || ina.ch2_lipo || ina.ch2_aux || ina.ch2 || ina.ch2_load || null;
+      if (ch === 3) return ina.ch3_load || ina.ch3 || null;
+      return null;
+    }
+
+    function hasInaHistory(records) {
+      return (records || []).some(r => {
+        if (r && r._ina) return true;
+        const raw = parseRawPayload(r);
+        return Boolean(raw && raw.ina3221);
+      });
+    }
+
+    function updateInaMetricButtons(records) {
+      const show = hasInaHistory(records);
+      document.querySelectorAll("#overlay-metric-toggle .ina-metric-btn").forEach(btn => {
+        btn.style.display = show ? "" : "none";
+      });
+      if (!show && activeMetric.startsWith("ina_")) {
+        activeMetric = "solar";
+        document.querySelectorAll("#overlay-metric-toggle button").forEach(b => {
+          b.classList.toggle("active", b.dataset.metric === "solar");
+        });
+      }
+    }
+
     function extractPowerMw(r) {
       if (!r) return 0;
       if (r.power_mw != null && !isNaN(r.power_mw)) return Number(r.power_mw);
-      if (r.raw_payload) {
-        try {
-          const raw = typeof r.raw_payload === "string" ? JSON.parse(r.raw_payload) : r.raw_payload;
-          if (raw?.power_mw != null && !isNaN(raw.power_mw)) return Number(raw.power_mw);
-          if (raw?.ina3221?.ch1_solar?.power_mw != null && !isNaN(raw.ina3221.ch1_solar.power_mw)) return Number(raw.ina3221.ch1_solar.power_mw);
-          if (raw?.ina3221?.ch1_solar?.voltage_v != null && raw?.ina3221?.ch1_solar?.current_ma != null) {
-            return Number((raw.ina3221.ch1_solar.voltage_v * raw.ina3221.ch1_solar.current_ma).toFixed(1));
-          }
-        } catch (_) {}
+      const raw = parseRawPayload(r);
+      if (raw?.power_mw != null && !isNaN(raw.power_mw)) return Number(raw.power_mw);
+      const ch1 = extractInaChannel(r, 1);
+      if (ch1?.power_mw != null && !isNaN(ch1.power_mw)) return Number(ch1.power_mw);
+      if (ch1?.voltage_v != null && ch1?.current_ma != null) {
+        return Number((ch1.voltage_v * ch1.current_ma).toFixed(1));
       }
       return 0;
     }
@@ -2450,6 +2499,7 @@ let currentFlashMode = "clean";
         cachedHistory = data.measurements || [];
         currentStationRecord = data.station || null;
         try { updateSummaryCards(data.station, cachedHistory[cachedHistory.length - 1]); } catch(e) { console.error("updateSummaryCards error:", e); }
+        try { updateInaMetricButtons(cachedHistory); } catch(e) { console.error("updateInaMetricButtons error:", e); }
         try { renderOverlayChart(cachedHistory, activeMetric); } catch(e) { console.error("renderOverlayChart error:", e); }
         try { renderHistoryChart(cachedHistory, historyRange); } catch(e) { console.error("renderHistoryChart error:", e); }
         if (historyRange === "month") { loadTimelineHistory(stationId, historyRange, 30); }
@@ -2855,7 +2905,7 @@ let currentFlashMode = "clean";
         const d = new Date(r.timestamp);
         const hourOfDay = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
 
-        let val = 0;
+        let val = null;
         if (metric === "solar") val = r.solar_v || (r.solar_mv / 1000.0);
         else if (metric === "power") val = extractPowerMw(r);
         else if (metric === "lipo") val = r.lipo_v || (r.lipo_mv / 1000.0);
@@ -2863,8 +2913,15 @@ let currentFlashMode = "clean";
           val = r.temp_c;
           if (val > maxRecordedTemp) maxRecordedTemp = val;
         }
+        else if (metric === "ina_ch1_ma") val = extractInaChannel(r, 1)?.current_ma;
+        else if (metric === "ina_ch2_v")  val = extractInaChannel(r, 2)?.voltage_v;
+        else if (metric === "ina_ch2_ma") val = extractInaChannel(r, 2)?.current_ma;
+        else if (metric === "ina_ch3_v")  val = extractInaChannel(r, 3)?.voltage_v;
+        else if (metric === "ina_ch3_ma") val = extractInaChannel(r, 3)?.current_ma;
 
-        const pt = { x: hourOfDay, y: Number(val.toFixed((metric === "solar" || metric === "lipo") ? 3 : 2)) };
+        if (val == null || isNaN(val)) return;
+        const isVoltageMetric = (metric === "solar" || metric === "lipo" || metric === "ina_ch2_v" || metric === "ina_ch3_v");
+        const pt = { x: hourOfDay, y: Number(Number(val).toFixed(isVoltageMetric ? 3 : 2)) };
 
         if (diffDays === 0) dayToday.push(pt);
         else if (diffDays === 1) dayYesterday.push(pt);
@@ -2890,7 +2947,12 @@ let currentFlashMode = "clean";
         solar: autoRange(pts, 0.5, 1),
         power: autoRange(pts, 10, 0),
         lipo: autoRange(pts, 0.1, 2),
-        temp: autoRange(pts, 2, 1)
+        temp: autoRange(pts, 2, 1),
+        ina_ch1_ma: autoRange(pts, 10, 0),
+        ina_ch2_v: autoRange(pts, 0.1, 2),
+        ina_ch2_ma: autoRange(pts, 10, 0),
+        ina_ch3_v: autoRange(pts, 0.1, 2),
+        ina_ch3_ma: autoRange(pts, 10, 0)
       };
       const ar = rangeByMetric[metric] || { min: 0, max: 1 };
 
@@ -2898,7 +2960,12 @@ let currentFlashMode = "clean";
         solar: { label: "Solar Panel Voltage (V)", unit: "V", yMin: ar.min, yMax: ar.max },
         power: { label: "Solar Panel Power (mW)", unit: "mW", yMin: ar.min, yMax: ar.max },
         lipo:  { label: "LiPo Battery Voltage (V)", unit: "V", yMin: ar.min, yMax: ar.max },
-        temp:  { label: "Temperature (°C)", unit: "°C", yMin: ar.min, yMax: ar.max }
+        temp:  { label: "Temperature (°C)", unit: "°C", yMin: ar.min, yMax: ar.max },
+        ina_ch1_ma: { label: "INA CH1 Solar Current (mA)", unit: "mA", yMin: ar.min, yMax: ar.max },
+        ina_ch2_v:  { label: "INA CH2 Battery Voltage (V)", unit: "V", yMin: ar.min, yMax: ar.max },
+        ina_ch2_ma: { label: "INA CH2 Battery Current (mA)", unit: "mA", yMin: ar.min, yMax: ar.max },
+        ina_ch3_v:  { label: "INA CH3 Load Voltage (V)", unit: "V", yMin: ar.min, yMax: ar.max },
+        ina_ch3_ma: { label: "INA CH3 Load Current (mA)", unit: "mA", yMin: ar.min, yMax: ar.max }
       };
 
       const cfg = metricLabels[metric];
@@ -3001,6 +3068,7 @@ let currentFlashMode = "clean";
       const ctx = document.getElementById("historyChart").getContext("2d");
 
       records = (records || []).slice().sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+      const showIna = hasInaHistory(records);
       if (range === "recent") {
         records = records.slice(-30);
       } else {
@@ -3023,7 +3091,14 @@ let currentFlashMode = "clean";
               solar_v: avg(r => r.solar_v || (r.solar_mv / 1000.0)),
               power_mw: avg(r => extractPowerMw(r)),
               lipo_v: avg(r => r.lipo_v || (r.lipo_mv / 1000.0)),
-              temp_c: avg(r => r.temp_c)
+              temp_c: avg(r => r.temp_c),
+              _ina: showIna ? {
+                ch1_ma: avg(r => extractInaChannel(r, 1)?.current_ma),
+                ch2_v:  avg(r => extractInaChannel(r, 2)?.voltage_v),
+                ch2_ma: avg(r => extractInaChannel(r, 2)?.current_ma),
+                ch3_v:  avg(r => extractInaChannel(r, 3)?.voltage_v),
+                ch3_ma: avg(r => extractInaChannel(r, 3)?.current_ma)
+              } : null
             });
           }
           records = out;
@@ -3047,6 +3122,16 @@ let currentFlashMode = "clean";
       const lipoData  = records.map(r => r.lipo_v  || (r.lipo_mv  / 1000.0));
       const tempData  = records.map(r => r.temp_c);
 
+      const getInaVal = (r, key, ch, field) => {
+        const v = r._ina ? r._ina[key] : extractInaChannel(r, ch)?.[field];
+        return (v != null && !isNaN(v)) ? Number(v) : null;
+      };
+      const inaCh1MaData = showIna ? records.map(r => getInaVal(r, "ch1_ma", 1, "current_ma")) : [];
+      const inaCh2VData  = showIna ? records.map(r => getInaVal(r, "ch2_v",  2, "voltage_v"))  : [];
+      const inaCh2MaData = showIna ? records.map(r => getInaVal(r, "ch2_ma", 2, "current_ma")) : [];
+      const inaCh3VData  = showIna ? records.map(r => getInaVal(r, "ch3_v",  3, "voltage_v"))  : [];
+      const inaCh3MaData = showIna ? records.map(r => getInaVal(r, "ch3_ma", 3, "current_ma")) : [];
+
       const finite = arr => arr.filter(v => typeof v === "number" && isFinite(v));
       function fitRange(vals, minSpan, decimals) {
         vals = finite(vals);
@@ -3059,57 +3144,69 @@ let currentFlashMode = "clean";
         return { min: Math.floor((lo - pad) * f) / f, max: Math.ceil((hi + pad) * f) / f };
       }
 
-      // Solar voltage and power always start at zero; max follows the data shown
-      const solarYMax = computeVoltageMax(Math.max(...finite(solarData), 0));
+      // Solar voltage and power start at zero (or below if negative power occurs); max follows the data shown
+      const solarYMax = computeVoltageMax(Math.max(...finite(solarData), ...finite(inaCh3VData), 0));
+      const powerMinVal = Math.min(0, ...finite(powerData));
+      const powerYMin = powerMinVal < 0 ? Math.floor(powerMinVal * 1.15) : 0;
       const powerYMax = computePowerMax(Math.max(...finite(powerData), 0));
       // LiPo (own voltage axis) and temperature: min/max follow the data shown
-      const lipoRange = fitRange(lipoData, 0.1, 3);
+      const lipoRange = fitRange(lipoData.concat(inaCh2VData), 0.1, 3);
       const tempRange = fitRange(tempData, 2, 1);
+      const currentRange = fitRange(inaCh1MaData.concat(inaCh2MaData, inaCh3MaData), 10, 0);
+
+      const datasets = [
+        {
+          label: "Solar Panel (V)",
+          data: solarData,
+          borderColor: "#f59e0b",
+          backgroundColor: "rgba(245, 158, 11, 0.05)",
+          yAxisID: "y",
+          tension: 0.2,
+          pointRadius: 1
+        },
+        {
+          label: "Solar Power (mW)",
+          data: powerData,
+          borderColor: "#38bdf8",
+          backgroundColor: "rgba(56, 189, 248, 0.05)",
+          yAxisID: "y2",
+          tension: 0.2,
+          pointRadius: 1
+        },
+        {
+          label: "LiPo Battery (V)",
+          data: lipoData,
+          borderColor: "#10b981",
+          yAxisID: "y3",
+          tension: 0.2,
+          pointRadius: 1
+        },
+        {
+          label: "Temperature (°C)",
+          data: tempData,
+          borderColor: "#ef4444",
+          borderDash: [3, 3],
+          yAxisID: "y1",
+          tension: 0.2,
+          pointRadius: 1
+        }
+      ];
+
+      if (showIna) {
+        datasets.push(
+          { label: "INA CH1 Solar (mA)",   data: inaCh1MaData, borderColor: "#fb923c", borderDash: [4, 3], yAxisID: "y4", tension: 0.2, pointRadius: 1, spanGaps: true },
+          { label: "INA CH2 Battery (V)",  data: inaCh2VData,  borderColor: "#34d399", borderDash: [5, 3], yAxisID: "y3", tension: 0.2, pointRadius: 1, spanGaps: true },
+          { label: "INA CH2 Battery (mA)", data: inaCh2MaData, borderColor: "#2dd4bf", yAxisID: "y4", tension: 0.2, pointRadius: 1, spanGaps: true },
+          { label: "INA CH3 Load (V)",     data: inaCh3VData,  borderColor: "#a78bfa", borderDash: [5, 3], yAxisID: "y",  tension: 0.2, pointRadius: 1, spanGaps: true },
+          { label: "INA CH3 Load (mA)",    data: inaCh3MaData, borderColor: "#c084fc", yAxisID: "y4", tension: 0.2, pointRadius: 1, spanGaps: true }
+        );
+      }
 
       if (historyChart) historyChart.destroy();
 
       historyChart = new Chart(ctx, {
         type: "line",
-        data: {
-          labels,
-          datasets: [
-            {
-              label: "Solar Panel (V)",
-              data: solarData,
-              borderColor: "#f59e0b",
-              backgroundColor: "rgba(245, 158, 11, 0.05)",
-              yAxisID: "y",
-              tension: 0.2,
-              pointRadius: 1
-            },
-            {
-              label: "Solar Power (mW)",
-              data: powerData,
-              borderColor: "#38bdf8",
-              backgroundColor: "rgba(56, 189, 248, 0.05)",
-              yAxisID: "y2",
-              tension: 0.2,
-              pointRadius: 1
-            },
-            {
-              label: "LiPo Battery (V)",
-              data: lipoData,
-              borderColor: "#10b981",
-              yAxisID: "y3",
-              tension: 0.2,
-              pointRadius: 1
-            },
-            {
-              label: "Temperature (°C)",
-              data: tempData,
-              borderColor: "#ef4444",
-              borderDash: [3, 3],
-              yAxisID: "y1",
-              tension: 0.2,
-              pointRadius: 1
-            }
-          ]
-        },
+        data: { labels, datasets },
         options: {
           responsive: true,
           maintainAspectRatio: false,
@@ -3145,11 +3242,20 @@ let currentFlashMode = "clean";
             },
             y2: {
               position: "right",
-              min: 0,
+              min: powerYMin,
               max: powerYMax,
               grid: { drawOnChartArea: false },
               ticks: { color: "#38bdf8" },
               title: { display: true, text: "Power (mW)", color: "#38bdf8" }
+            },
+            y4: {
+              display: showIna,
+              position: "right",
+              min: currentRange.min,
+              max: currentRange.max,
+              grid: { drawOnChartArea: false },
+              ticks: { color: "#c084fc" },
+              title: { display: true, text: "Current (mA)", color: "#c084fc" }
             }
           },
           plugins: {
@@ -3159,7 +3265,8 @@ let currentFlashMode = "clean";
                 label: (c) => {
                   const y = c.parsed.y;
                   if (y == null) return c.dataset.label;
-                  const dec = (c.dataset.yAxisID === "y" || c.dataset.yAxisID === "y3") ? 3 : (c.dataset.yAxisID === "y1" ? 1 : 0);
+                  const id = c.dataset.yAxisID;
+                  const dec = (id === "y" || id === "y3") ? 3 : ((id === "y1" || id === "y4") ? 1 : 0);
                   return c.dataset.label + ": " + Number(y).toFixed(dec);
                 }
               }
