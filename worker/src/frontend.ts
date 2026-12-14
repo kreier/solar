@@ -490,7 +490,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="title-area">
         <h1>
           <span>☀️</span> Solar Telemetry Fleet
-          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.2.0</span>
+          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.2.3</span>
         </h1>
         <div class="subtitle" id="station-subtitle">Connecting to Cloudflare D1 Edge Ingestion...</div>
       </div>
@@ -571,50 +571,6 @@ export function renderDashboardHtml(workerUrl?: string): string {
       </div>
     </div>
 
-    <!-- Dedicated Battery Analytics Card & Calculated Autonomy -->
-    <div class="chart-section" id="battery-analytics-card">
-      <div class="chart-header">
-        <div>
-          <div class="chart-title">🔋 LiPo Battery Autonomy &amp; Voltage Trends</div>
-          <div class="subtitle">Multi-range voltage tracking and real-time battery runtime estimation</div>
-        </div>
-        <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
-          <button class="btn btn-sm" id="btn-toggle-battery-graph" onclick="toggleBatteryGraph()" style="background:var(--bg-raised);border:1px solid var(--border);color:var(--text);padding:0.35rem 0.75rem;border-radius:6px;cursor:pointer;font-size:0.8rem;">📈 Show Trend Graph</button>
-          <div class="btn-group" id="battery-range-toggle" style="display:none;">
-            <button class="active" data-days="1">1 Day</button>
-            <button data-days="7">7 Days</button>
-            <button data-days="30">30 Days</button>
-            <button data-days="365">365 Days</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Runtime Estimate Metrics Box -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin-bottom:1.25rem;">
-        <div class="card" style="background:var(--bg-inset);padding:1rem;">
-          <div class="card-label"><span>24-Hour Runtime Est.</span><span class="badge badge-green">1 Day</span></div>
-          <div class="card-value" id="est-runtime-24h" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
-          <div class="card-sub" id="est-drop-24h">&Delta;V: -- mV / 24h</div>
-        </div>
-        <div class="card" style="background:var(--bg-inset);padding:1rem;">
-          <div class="card-label"><span>7-Day Trend Est.</span><span class="badge badge-blue">7 Days</span></div>
-          <div class="card-value" id="est-runtime-7d" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
-          <div class="card-sub" id="est-drop-7d">&Delta;V: -- mV / day avg</div>
-        </div>
-        <div class="card" style="background:var(--bg-inset);padding:1rem;">
-          <div class="card-label"><span>30-Day Autonomy Est.</span><span class="badge badge-amber">30 Days</span></div>
-          <div class="card-value" id="est-runtime-30d" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
-          <div class="card-sub" id="est-drop-30d">&Delta;V: -- mV / day avg</div>
-        </div>
-      </div>
-
-      <div id="battery-chart-collapse" style="display:none;">
-        <div class="chart-container" style="height:280px;">
-          <canvas id="batteryChart"></canvas>
-        </div>
-      </div>
-    </div>
-
     <!-- 3-Day 0:00 - 24:00 Diurnal Overlay Chart -->
     <div class="chart-section">
       <div class="chart-header">
@@ -656,6 +612,83 @@ export function renderDashboardHtml(workerUrl?: string): string {
       </div>
       <div class="chart-container">
         <canvas id="historyChart"></canvas>
+      </div>
+    </div>
+
+    <!-- 365-Day Annual Telemetry Heatmap -->
+    <div class="chart-section" id="annual-heatmap-section">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">📅 365-Day Telemetry Heatmap</div>
+          <div class="subtitle" id="annual-heatmap-subtitle">Daily overview over the last 365 days (auto-scaled min/max)</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <div class="btn-group" id="annual-metric-toggle">
+            <button class="active" data-metric="power" onclick="setAnnualMetric('power')">Solar Power</button>
+            <button data-metric="lipo" onclick="setAnnualMetric('lipo')">LiPo Battery</button>
+            <button data-metric="temp" onclick="setAnnualMetric('temp')">Temperature</button>
+          </div>
+          <div class="btn-group" id="annual-agg-toggle">
+            <button class="active" data-agg="avg" onclick="setAnnualAgg('avg')">Average</button>
+            <button data-agg="max" onclick="setAnnualAgg('max')">Maximum</button>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem;flex-wrap:wrap;gap:0.5rem;">
+        <div style="font-size:0.8rem;color:var(--text-muted);" id="annual-minmax-summary">Min: -- &bull; Max: --</div>
+        <div style="display:flex;align-items:center;gap:0.75rem;font-size:0.72rem;color:var(--text-muted);flex-wrap:wrap;">
+          <span style="display:inline-flex;align-items:center;gap:0.25rem;"><span style="width:10px;height:10px;border-radius:2px;background:#21262d;border:1px solid var(--border);display:inline-block;"></span> No data</span>
+          <span style="display:inline-flex;align-items:center;gap:0.25rem;"><span style="width:10px;height:10px;border-radius:2px;background:#0b0e14;border:1px dashed var(--border);display:inline-block;"></span> Not yet</span>
+          <span id="annual-legend" style="display:inline-flex;align-items:center;gap:0.4rem;"></span>
+        </div>
+      </div>
+      <div class="heatmap-container" id="annual-heatmap-container">
+        <canvas id="annualHeatmapCanvas"></canvas>
+        <div class="heatmap-tooltip" id="annualHeatmapTooltip"></div>
+      </div>
+    </div>
+
+    <!-- Dedicated Battery Analytics Card & Calculated Autonomy -->
+    <div class="chart-section" id="battery-analytics-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">🔋 LiPo Battery Autonomy &amp; Voltage Trends</div>
+          <div class="subtitle">Multi-range voltage tracking and real-time battery runtime estimation</div>
+        </div>
+        <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-sm" id="btn-toggle-battery-graph" onclick="toggleBatteryGraph()" style="background:var(--bg-raised);border:1px solid var(--border);color:var(--text);padding:0.35rem 0.75rem;border-radius:6px;cursor:pointer;font-size:0.8rem;">📉 Hide Trend Graph</button>
+          <div class="btn-group" id="battery-range-toggle" style="display:inline-flex;">
+            <button class="active" data-days="1">1 Day</button>
+            <button data-days="7">7 Days</button>
+            <button data-days="30">30 Days</button>
+            <button data-days="365">365 Days</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Runtime Estimate Metrics Box -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin-bottom:1.25rem;">
+        <div class="card" style="background:var(--bg-inset);padding:1rem;">
+          <div class="card-label"><span>24-Hour Runtime Est.</span><span class="badge badge-green">1 Day</span></div>
+          <div class="card-value" id="est-runtime-24h" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
+          <div class="card-sub" id="est-drop-24h">&Delta;V: -- mV / 24h</div>
+        </div>
+        <div class="card" style="background:var(--bg-inset);padding:1rem;">
+          <div class="card-label"><span>7-Day Trend Est.</span><span class="badge badge-blue">7 Days</span></div>
+          <div class="card-value" id="est-runtime-7d" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
+          <div class="card-sub" id="est-drop-7d">&Delta;V: -- mV / day avg</div>
+        </div>
+        <div class="card" style="background:var(--bg-inset);padding:1rem;">
+          <div class="card-label"><span>30-Day Autonomy Est.</span><span class="badge badge-amber">30 Days</span></div>
+          <div class="card-value" id="est-runtime-30d" style="font-size:1.35rem;font-weight:700;color:var(--battery);">-- Days</div>
+          <div class="card-sub" id="est-drop-30d">&Delta;V: -- mV / day avg</div>
+        </div>
+      </div>
+
+      <div id="battery-chart-collapse" style="display:block;">
+        <div class="chart-container" style="height:280px;">
+          <canvas id="batteryChart"></canvas>
+        </div>
       </div>
     </div>
 
@@ -784,7 +817,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <p>ESP32 Solar Telemetry Fleet &bull; Minimal SPIFFS &bull; Dual OTA &bull; Cloudflare Edge &amp; D1 Database</p>
       <p>
         <a href="https://github.com/kreier/solar" target="_blank">kreier/solar on GitHub</a> &bull;
-        <span>Website v1.2.0</span> &bull;
+        <span>Website v1.2.3</span> &bull;
         <span>Firmware v<span id="fw-version">1.1.13</span> (Stable)</span> &bull;
         <span class="badge badge-amber" style="padding:0.1rem 0.4rem;">v1.2.3-canary</span> &bull;
         <a href="javascript:void(0)" onclick="openFlashModal()">Web Firmware Flasher</a>
@@ -2530,6 +2563,7 @@ let currentFlashMode = "clean";
         if (historyRange === "month") { loadTimelineHistory(stationId, historyRange, 30); }
         try { renderTimingChart(cachedHistory, benchmarkRange); } catch(e) { console.error("renderTimingChart error:", e); }
         try { renderBatteryAnalytics(cachedHistory); } catch(e) { console.error("renderBatteryAnalytics error:", e); }
+        loadAnnualHeatmap(stationId);
 
         const hasRf = cachedHistory.some(r =>
           (r.wifi_channels_json && r.wifi_channels_json !== "null" && r.wifi_channels_json !== "[]") ||
@@ -3463,11 +3497,9 @@ let currentFlashMode = "clean";
           const slotStart = new Date(currentHour.getTime() - i * 3600 * 1000);
           const slotEnd = new Date(slotStart.getTime() + 3600 * 1000);
 
-          const dayName = slotStart.toLocaleDateString([], { weekday: "short" });
-          const timeStr = slotStart.getHours() === 10
-            ? "10:00 AM"
-            : slotStart.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-          labels.push(\`\${dayName} \${timeStr}\`);
+          const dayLabel = slotStart.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+          const timeStr = slotStart.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          labels.push(slotStart.getHours() === 12 ? dayLabel : \`\${dayLabel} \${timeStr}\`);
 
           const slotRecs = timed.filter(r => {
             const t = new Date(r.timestamp).getTime();
@@ -3730,7 +3762,7 @@ let currentFlashMode = "clean";
                 maxRotation: 0,
                 minRotation: 0,
                 color: cssVar("--text-muted"),
-                callback: (val, idx) => (labels[idx] && labels[idx].includes("10:00 AM")) ? labels[idx] : null
+                callback: (val, idx) => (labels[idx] && !labels[idx].includes(":")) ? labels[idx] : null
               } : {
                 maxTicksLimit: range === "month" ? 15 : (range === "14d" ? 14 : 12),
                 color: cssVar("--text-muted")
@@ -3809,6 +3841,253 @@ let currentFlashMode = "clean";
       }
 
       return records;
+    }
+
+    // ==========================================
+    // 365-DAY TELEMETRY HEATMAP ENGINE
+    // ==========================================
+    let currentAnnualMetric = "power";
+    let currentAnnualAgg = "avg";
+    let cachedAnnualRecords = [];
+    let annualGridMeta = null;
+    let annualCanvasInitialized = false;
+
+    function setAnnualMetric(metric) {
+      if (!["power", "lipo", "temp"].includes(metric)) return;
+      currentAnnualMetric = metric;
+      document.querySelectorAll("#annual-metric-toggle button").forEach(b => {
+        b.classList.toggle("active", b.getAttribute("data-metric") === metric);
+      });
+      renderAnnualHeatmap(cachedAnnualRecords);
+    }
+
+    function setAnnualAgg(agg) {
+      if (agg !== "avg" && agg !== "max") return;
+      currentAnnualAgg = agg;
+      document.querySelectorAll("#annual-agg-toggle button").forEach(b => {
+        b.classList.toggle("active", b.getAttribute("data-agg") === agg);
+      });
+      renderAnnualHeatmap(cachedAnnualRecords);
+    }
+
+    async function loadAnnualHeatmap(stationId) {
+      if (!stationId) return;
+      try {
+        const resp = await fetch(API_BASE + "/api/history?station_id=" + encodeURIComponent(stationId) + "&days=365");
+        if (resp.ok) {
+          const data = await resp.json();
+          cachedAnnualRecords = data.measurements || [];
+          renderAnnualHeatmap(cachedAnnualRecords);
+          return;
+        }
+      } catch (e) {
+        console.warn("Failed to fetch 365-day history:", e);
+      }
+      cachedAnnualRecords = cachedHistory || [];
+      renderAnnualHeatmap(cachedAnnualRecords);
+    }
+
+    function interpolateAnnualColor(t, metric) {
+      const clamped = Math.max(0, Math.min(1, t));
+      const stops = metric === "power"
+        ? [[0.0, [69, 43, 12]], [0.5, [217, 119, 6]], [1.0, [251, 191, 36]]]
+        : metric === "lipo"
+        ? [[0.0, [6, 78, 59]], [0.5, [16, 185, 129]], [1.0, [110, 231, 183]]]
+        : [[0.0, [30, 64, 175]], [0.5, [245, 158, 11]], [1.0, [239, 68, 68]]];
+      let c0 = stops[0], c1 = stops[stops.length - 1];
+      for (let i = 0; i < stops.length - 1; i++) {
+        if (clamped >= stops[i][0] && clamped <= stops[i + 1][0]) {
+          c0 = stops[i]; c1 = stops[i + 1]; break;
+        }
+      }
+      const range = c1[0] - c0[0] || 1;
+      const lt = (clamped - c0[0]) / range;
+      const r = Math.round(c0[1][0] + (c1[1][0] - c0[1][0]) * lt);
+      const g = Math.round(c0[1][1] + (c1[1][1] - c0[1][1]) * lt);
+      const b = Math.round(c0[1][2] + (c1[1][2] - c0[1][2]) * lt);
+      return \`rgb(\${r},\${g},\${b})\`;
+    }
+
+    function renderAnnualHeatmap(records) {
+      cachedAnnualRecords = records || [];
+      const canvas = document.getElementById("annualHeatmapCanvas");
+      const container = document.getElementById("annual-heatmap-container");
+      if (!canvas || !container) return;
+
+      const dayBuckets = {};
+      cachedAnnualRecords.forEach(r => {
+        const d = new Date(r.timestamp);
+        const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        let val = null;
+        if (currentAnnualMetric === "power") {
+          val = extractPowerMw(r);
+        } else if (currentAnnualMetric === "lipo") {
+          val = r.lipo_v || (r.lipo_mv ? r.lipo_mv / 1000.0 : null);
+        } else {
+          val = (r.temp_c !== undefined && r.temp_c !== null) ? Number(r.temp_c) : null;
+        }
+        if (val !== null && !isNaN(val)) {
+          if (!dayBuckets[key]) dayBuckets[key] = [];
+          dayBuckets[key].push(val);
+        }
+      });
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const todayMs = today.getTime();
+      const startDay = new Date(todayMs - 364 * 86400 * 1000);
+      // Align grid start to Sunday of startDay's week
+      const gridStart = new Date(startDay.getTime() - startDay.getDay() * 86400 * 1000);
+      const numCols = 53;
+      const numRows = 7;
+
+      const cells = [];
+      let minVal = Infinity;
+      let maxVal = -Infinity;
+
+      for (let c = 0; c < numCols; c++) {
+        cells[c] = [];
+        for (let r = 0; r < numRows; r++) {
+          const cellDate = new Date(gridStart.getTime() + (c * 7 + r) * 86400 * 1000);
+          const cellMs = cellDate.getTime();
+          const key = cellDate.getFullYear() + "-" + String(cellDate.getMonth() + 1).padStart(2, "0") + "-" + String(cellDate.getDate()).padStart(2, "0");
+          const isFuture = cellMs > todayMs;
+          const isBeforeRange = cellMs < startDay.getTime();
+          const vals = dayBuckets[key] || [];
+          let aggVal = null;
+          if (!isFuture && !isBeforeRange && vals.length > 0) {
+            aggVal = currentAnnualAgg === "max"
+              ? Math.max(...vals)
+              : vals.reduce((a, b) => a + b, 0) / vals.length;
+            if (aggVal < minVal) minVal = aggVal;
+            if (aggVal > maxVal) maxVal = aggVal;
+          }
+          cells[c][r] = {
+            date: cellDate,
+            key,
+            isFuture: isFuture || isBeforeRange,
+            val: aggVal,
+            count: vals.length
+          };
+        }
+      }
+
+      const unit = currentAnnualMetric === "power" ? " mW" : (currentAnnualMetric === "lipo" ? " V" : " °C");
+      const dec = currentAnnualMetric === "lipo" ? 3 : 1;
+      const hasData = minVal !== Infinity;
+      const span = (hasData && maxVal > minVal) ? (maxVal - minVal) : 1;
+
+      const summaryEl = document.getElementById("annual-minmax-summary");
+      if (summaryEl) {
+        summaryEl.innerHTML = hasData
+          ? \`365-Day Range (\${currentAnnualAgg.toUpperCase()}): Min <b>\${minVal.toFixed(dec)}\${unit}</b> &bull; Max <b>\${maxVal.toFixed(dec)}\${unit}</b>\`
+          : "No telemetry data available in the last 365 days";
+      }
+
+      const legEl = document.getElementById("annual-legend");
+      if (legEl) {
+        const stops = [];
+        for (let i = 0; i <= 6; i++) stops.push(\`\${interpolateAnnualColor(i / 6, currentAnnualMetric)} \${(i / 6) * 100}%\`);
+        legEl.innerHTML = hasData
+          ? \`<span>\${minVal.toFixed(dec)}\${unit}</span><span style="width:80px;height:8px;border-radius:3px;background:linear-gradient(to right,\${stops.join(",")});display:inline-block;border:1px solid var(--border);"></span><span>\${maxVal.toFixed(dec)}\${unit}</span>\`
+          : "";
+      }
+
+      const dpr = window.devicePixelRatio || 1;
+      const width = container.clientWidth || 800;
+      const margin = { left: 34, right: 12, top: 20, bottom: 10 };
+      const gap = 2;
+      const cellSize = Math.max(6, Math.floor((width - margin.left - margin.right - (numCols - 1) * gap) / numCols));
+      const height = margin.top + margin.bottom + numRows * cellSize + (numRows - 1) * gap;
+
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      canvas.style.width = width + "px";
+      canvas.style.height = height + "px";
+
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = cssVar("--bg-inset");
+      ctx.fillRect(0, 0, width, height);
+
+      // Month labels
+      ctx.font = "9px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      ctx.fillStyle = cssVar("--text-muted");
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      let lastMonth = -1;
+      for (let c = 0; c < numCols; c++) {
+        const d = cells[c][0].date;
+        if (d.getMonth() !== lastMonth && !cells[c][0].isFuture) {
+          lastMonth = d.getMonth();
+          ctx.fillText(d.toLocaleDateString([], { month: "short" }), margin.left + c * (cellSize + gap), margin.top - 4);
+        }
+      }
+
+      // Weekday labels
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      [1, 3, 5].forEach(r => {
+        ctx.fillText(dayNames[r], margin.left - 5, margin.top + r * (cellSize + gap) + cellSize / 2);
+      });
+
+      const isLight = document.documentElement.getAttribute("data-theme") === "light";
+      const noDataColor = isLight ? "#e5e7eb" : "#21262d";
+      const notYetColor = isLight ? "#f6f8fa" : "#0b0e14";
+
+      for (let c = 0; c < numCols; c++) {
+        for (let r = 0; r < numRows; r++) {
+          const item = cells[c][r];
+          const x = margin.left + c * (cellSize + gap);
+          const y = margin.top + r * (cellSize + gap);
+          if (item.isFuture) {
+            ctx.fillStyle = notYetColor;
+            ctx.fillRect(x, y, cellSize, cellSize);
+          } else if (item.val === null) {
+            ctx.fillStyle = noDataColor;
+            ctx.fillRect(x, y, cellSize, cellSize);
+          } else {
+            const t = hasData && maxVal > minVal ? (item.val - minVal) / span : 0.5;
+            ctx.fillStyle = interpolateAnnualColor(t, currentAnnualMetric);
+            ctx.fillRect(x, y, cellSize, cellSize);
+          }
+        }
+      }
+
+      annualGridMeta = { margin, cellSize, gap, numCols, numRows, cells, unit, dec };
+
+      if (!annualCanvasInitialized) {
+        annualCanvasInitialized = true;
+        const tooltip = document.getElementById("annualHeatmapTooltip");
+        canvas.addEventListener("mousemove", (e) => {
+          if (!annualGridMeta || !tooltip) return;
+          const rect = canvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+          const { margin: m, cellSize: cs, gap: g, numCols: nc, numRows: nr, cells: cl, unit: u, dec: dc } = annualGridMeta;
+          const c = Math.floor((mx - m.left) / (cs + g));
+          const r = Math.floor((my - m.top) / (cs + g));
+          if (c >= 0 && c < nc && r >= 0 && r < nr) {
+            const item = cl[c][r];
+            const dateStr = item.date.toLocaleDateString([], { weekday: "short", year: "numeric", month: "short", day: "numeric" });
+            const valStr = item.isFuture
+              ? "<span style='color:var(--text-muted)'>Not yet</span>"
+              : (item.val === null
+                ? "<span style='color:var(--text-muted)'>No data</span>"
+                : \`<b>\${item.val.toFixed(dc)}\${u}</b> (\${item.count} pts)\`);
+            tooltip.innerHTML = \`<div>\${dateStr}</div><div>\${valStr}</div>\`;
+            tooltip.style.display = "block";
+            tooltip.style.left = Math.min(rect.width - 170, Math.max(8, mx + 12)) + "px";
+            tooltip.style.top = Math.max(8, my - 38) + "px";
+          } else {
+            tooltip.style.display = "none";
+          }
+        });
+        canvas.addEventListener("mouseleave", () => {
+          if (tooltip) tooltip.style.display = "none";
+        });
+      }
     }
 
     // ==========================================
