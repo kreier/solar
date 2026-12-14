@@ -248,7 +248,7 @@
     .heatmap-container {
       position: relative;
       width: 100%;
-      height: 560px;
+      height: auto;
       background: var(--bg-inset);
       border: 1px solid var(--border);
       border-radius: 6px;
@@ -257,7 +257,7 @@
     .heatmap-tooltip {
       position: absolute;
       display: none;
-      background: rgba(22, 27, 34, 0.95);
+      background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 0.45rem 0.75rem;
@@ -265,9 +265,12 @@
       color: var(--text);
       pointer-events: none;
       z-index: 100;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.6);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
       white-space: nowrap;
       line-height: 1.4;
+    }
+    [data-theme="light"] .heatmap-tooltip {
+      box-shadow: 0 4px 14px rgba(0,0,0,0.15);
     }
 
     /* Modal Dialog Styles */
@@ -752,10 +755,6 @@
           <div class="subtitle" id="rf-subtitle">Today's 2.4 GHz channels (1–13, BLE) and 7-day diurnal trend comparison</div>
         </div>
         <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;" onclick="event.stopPropagation()">
-          <div class="btn-group" id="rf-type-toggle" title="Toggle between Wi-Fi and BLE multi-day history">
-            <button class="active" data-rf-type="wifi" onclick="setRfMetricType('wifi')">Wi-Fi</button>
-            <button data-rf-type="ble" onclick="setRfMetricType('ble')">BLE</button>
-          </div>
           <div class="btn-group" id="rf-days-toggle" title="Select multi-day history range">
             <button class="active" data-rf-days="7" onclick="setRfDays(7)">7D</button>
             <button data-rf-days="14" onclick="setRfDays(14)">14D</button>
@@ -1284,7 +1283,8 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
         if (b) b.click();
       });
       const rf = document.getElementById("rf-monitor-section");
-      if (rf && rf.style.display !== "none") { try { renderRfHeatmap(cachedHistory); } catch (e) { console.error(e); } }
+      if (rf && rf.style.display !== "none") { try { renderRfHeatmap(cachedRfRecords.length ? cachedRfRecords : cachedHistory); } catch (e) { console.error(e); } }
+      try { renderAnnualHeatmap(cachedAnnualRecords); } catch (e) { console.error(e); }
     }
 
     let overlayChart = null;
@@ -3988,7 +3988,7 @@ let currentFlashMode = "clean";
 
       const dpr = window.devicePixelRatio || 1;
       const width = container.clientWidth || 800;
-      const margin = { left: 34, right: 12, top: 20, bottom: 10 };
+      const margin = { left: 34, right: 12, top: 28, bottom: 10 };
       const gap = 2;
       const cellSize = Math.max(6, Math.floor((width - margin.left - margin.right - (numCols - 1) * gap) / numCols));
       const height = margin.top + margin.bottom + numRows * cellSize + (numRows - 1) * gap;
@@ -4013,7 +4013,7 @@ let currentFlashMode = "clean";
         const d = cells[c][0].date;
         if (d.getMonth() !== lastMonth && !cells[c][0].isFuture) {
           lastMonth = d.getMonth();
-          ctx.fillText(d.toLocaleDateString([], { month: "short" }), margin.left + c * (cellSize + gap), margin.top - 4);
+          ctx.fillText(d.toLocaleDateString([], { month: "short" }), margin.left + c * (cellSize + gap), margin.top - 7);
         }
       }
 
@@ -4249,7 +4249,7 @@ let currentFlashMode = "clean";
         );
         const scanTime = latestRf ? new Date(latestRf.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
         const latestStr = scanTime ? ` • Latest scan: <b>${scanTime}</b>` : "";
-        subtitleEl.innerHTML = `Past 24 hours 2.4 GHz channels (1–13, BLE) and ${currentRfDays}-day ${currentRfType === "ble" ? "BLE" : "Wi-Fi"} diurnal trend${latestStr}`;
+        subtitleEl.innerHTML = `Past 24 hours 2.4 GHz channels (1–13, BLE) and ${currentRfDays}-day Wi-Fi &amp; BLE diurnal history${latestStr}`;
       }
 
       // Sync active state of Peak/Avg mode toggle buttons
@@ -4260,7 +4260,7 @@ let currentFlashMode = "clean";
         });
       }
 
-      const numRows = 14 + currentRfDays;
+      const numRows = 14 + currentRfDays * 2;
       const numCols = 48; // 48 half-hour timeslots
       const slotDuration = 30 * 60 * 1000;
       const nowMs = Date.now();
@@ -4314,28 +4314,30 @@ let currentFlashMode = "clean";
       // 13: BLE (Past 24 Hours)
       rowMeta.push({ group: 0, label: "BLE", title: "Bluetooth LE Density (Past 24h)", type: "ble_today" });
 
-      // 14..(14 + currentRfDays - 1): Selected Wi-Fi or BLE Activity for N Days (0:00 - 24:00, Today at bottom)
+      // 14..(14 + currentRfDays - 1): Wi-Fi Activity for N Days (0:00 - 24:00, Today at bottom)
       for (let i = 0; i < currentRfDays; i++) {
         const dl = dayLabels[i];
-        if (currentRfType === "ble") {
-          rowMeta.push({
-            group: 2,
-            label: dl.label,
-            title: `BLE Unique Devices — ${dl.label} (${dl.fullDate})`,
-            dayIndex: i,
-            dateMs: dl.dateMs,
-            type: "ble_7d"
-          });
-        } else {
-          rowMeta.push({
-            group: 1,
-            label: dl.label,
-            title: `Wi-Fi Activity — ${dl.label} (${dl.fullDate})`,
-            dayIndex: i,
-            dateMs: dl.dateMs,
-            type: "wifi_7d"
-          });
-        }
+        rowMeta.push({
+          group: 1,
+          label: dl.label,
+          title: `Wi-Fi Activity — ${dl.label} (${dl.fullDate})`,
+          dayIndex: i,
+          dateMs: dl.dateMs,
+          type: "wifi_7d"
+        });
+      }
+
+      // (14 + currentRfDays)..(14 + 2*currentRfDays - 1): BLE Unique Devices for N Days (0:00 - 24:00, Today at bottom)
+      for (let i = 0; i < currentRfDays; i++) {
+        const dl = dayLabels[i];
+        rowMeta.push({
+          group: 2,
+          label: dl.label,
+          title: `BLE Unique Devices — ${dl.label} (${dl.fullDate})`,
+          dayIndex: i,
+          dateMs: dl.dateMs,
+          type: "ble_7d"
+        });
       }
 
       // Build cell data matrix: cellData[col][row]
@@ -4532,7 +4534,16 @@ let currentFlashMode = "clean";
       // Render to Canvas
       const dpr = window.devicePixelRatio || 1;
       const width = container.clientWidth || 800;
-      const height = 280 + currentRfDays * 14;
+
+      const margin = { left: 54, right: 18, top: 24, bottom: 26 };
+      const bleDivider = 10; // Distance between 13 channels and BLE
+      const upperAxisGap = 32; // Gap after row 13 for upper 24h X-axis + Wi-Fi history heading
+      const groupDivider = 28; // Gap before BLE history group
+      const totalDividers = bleDivider + upperAxisGap + groupDivider;
+      const gapX = 1.2;
+      const gapY = 1.5;
+      const cellH = 12;
+      const height = Math.round(margin.top + margin.bottom + totalDividers + numRows * cellH + (numRows - 1) * gapY);
 
       canvas.width = width * dpr;
       canvas.height = height * dpr;
@@ -4546,26 +4557,20 @@ let currentFlashMode = "clean";
       ctx.fillStyle = cssVar("--bg-inset");
       ctx.fillRect(0, 0, width, height);
 
-      const margin = { left: 54, right: 18, top: 22, bottom: 26 };
-      const bleDivider = 8; // Distance between 13 channels and BLE
-      const upperAxisGap = 26; // Gap after row 13 for upper 24h X-axis + multi-day heading
-      const totalDividers = bleDivider + upperAxisGap;
       const plotWidth = width - margin.left - margin.right;
-      const plotHeight = height - margin.top - margin.bottom - totalDividers;
-
-      const gapX = 1.2;
-      const gapY = 1.2;
       const cellW = (plotWidth - (numCols - 1) * gapX) / numCols;
-      const cellH = (plotHeight - (numRows - 1) * gapY) / numRows;
 
       // Calculate row Y positions
       const rowYPositions = [];
       let currentY = margin.top;
+      const bleHistStartRow = 14 + currentRfDays;
       for (let r = 0; r < numRows; r++) {
         if (r === 13) {
           currentY += bleDivider;
         } else if (r === 14) {
           currentY += upperAxisGap;
+        } else if (r === bleHistStartRow) {
+          currentY += groupDivider;
         }
         rowYPositions[r] = currentY;
         currentY += cellH + gapY;
@@ -4594,15 +4599,13 @@ let currentFlashMode = "clean";
       ctx.textBaseline = "bottom";
 
       ctx.fillStyle = cssVar("--text-muted");
-      ctx.fillText("2.4 GHz SPECTRUM — PAST 24 HOURS (FAR RIGHT = LAST 30 MIN)", margin.left, margin.top - 5);
+      ctx.fillText("2.4 GHz SPECTRUM — PAST 24 HOURS (FAR RIGHT = LAST 30 MIN)", margin.left, margin.top - 6);
 
-      if (currentRfType === "ble") {
-        ctx.fillStyle = "#38bdf8";
-        ctx.fillText(`BLE DEVICE DENSITY — LAST ${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)`, margin.left, rowYPositions[14] - 6);
-      } else {
-        ctx.fillStyle = "#f59e0b";
-        ctx.fillText(currentRfMode === "avg" ? `WI-FI AVG ACTIVITY — LAST ${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)` : `WI-FI PEAK ACTIVITY — LAST ${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)`, margin.left, rowYPositions[14] - 6);
-      }
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillText(currentRfMode === "avg" ? `WI-FI AVG ACTIVITY — LAST ${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)` : `WI-FI PEAK ACTIVITY — LAST ${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)`, margin.left, rowYPositions[14] - 6);
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillText(`BLE DEVICE DENSITY — LAST ${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)`, margin.left, rowYPositions[bleHistStartRow] - 6);
 
       // Draw Grid Cells
       for (let c = 0; c < numCols; c++) {
