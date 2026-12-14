@@ -31,6 +31,8 @@ struct CycleBenchmark {
 // Retained across deep/light sleep or reboots in RTC memory
 extern RTC_DATA_ATTR CycleBenchmark rtc_prev_cycle;
 extern RTC_DATA_ATTR int rtc_boot_count;
+extern RTC_DATA_ATTR bool rtc_time_synced;
+extern RTC_DATA_ATTR int64_t rtc_time_offset_s;
 
 class CycleTimer {
 private:

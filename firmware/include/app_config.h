@@ -10,13 +10,23 @@
 #define DEFAULT_LOCATION    "District 7, HCMC"
 #define DEFAULT_MASTER      "solar-fleet-bootstrap-2026"
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV)
+#if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(BOARD_LILYGO_T_DISPLAY_S2)
+// LilyGO T-Display ESP32-S2 v1.1 (SD on 10-13, Power=14, TFT on 33-38, Touch=7, VBAT=9)
+#define DEFAULT_PIN_TEMP    6   // ADC1 CH5 (GPIO6, optional external; internal sensor is default)
+#define DEFAULT_PIN_SOLAR   4   // ADC1 CH3 (GPIO4)
+#define DEFAULT_PIN_LIPO    9   // ADC1 CH8 (GPIO9, onboard 100k:100k VBAT divider)
+#define DEFAULT_PIN_SDA     17  // I2C SDA (GPIO17)
+#define DEFAULT_PIN_SCL     18  // I2C SCL (GPIO18)
+#define DEFAULT_TEMP_SOURCE 1   // Default to on-chip internal sensor on ESP32-S2
+#define DEFAULT_ENABLE_LIPO true
+#elif defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV)
 #define DEFAULT_PIN_TEMP    1   // ADC1 CH0 (GPIO1)
 #define DEFAULT_PIN_SOLAR   2   // ADC1 CH1 (GPIO2)
 #define DEFAULT_PIN_LIPO    3   // ADC1 CH2 (GPIO3)
 #define DEFAULT_PIN_SDA     8   // I2C SDA (GPIO8)
 #define DEFAULT_PIN_SCL     9   // I2C SCL (GPIO9)
 #define DEFAULT_TEMP_SOURCE 1   // Default to on-chip internal sensor on ESP32-S3
+#define DEFAULT_ENABLE_LIPO false
 #elif defined(CONFIG_IDF_TARGET_ESP32C5) || defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C5_DEV) || defined(ARDUINO_ESP32C6_DEV)
 #define DEFAULT_PIN_TEMP    1   // ADC1 CH1 (GPIO1)
 #define DEFAULT_PIN_SOLAR   2   // ADC1 CH2 (GPIO2)
@@ -24,6 +34,7 @@
 #define DEFAULT_PIN_SDA     0   // I2C SDA (GPIO0)
 #define DEFAULT_PIN_SCL     1   // I2C SCL (GPIO1)
 #define DEFAULT_TEMP_SOURCE 0
+#define DEFAULT_ENABLE_LIPO false
 #else
 // Classic ESP32
 #define DEFAULT_PIN_TEMP    32
@@ -32,6 +43,7 @@
 #define DEFAULT_PIN_SDA     21
 #define DEFAULT_PIN_SCL     22
 #define DEFAULT_TEMP_SOURCE 0
+#define DEFAULT_ENABLE_LIPO false
 #endif
 
 // Conversion factors for modern ADC calibration (adc_cali_raw_to_voltage)
@@ -148,7 +160,7 @@ public:
 
         config.temp_source  = prefs.getUChar("tmp_src", DEFAULT_TEMP_SOURCE);
         config.enable_solar = prefs.getBool("en_sol", true);
-        config.enable_lipo  = prefs.getBool("en_lip", false);
+        config.enable_lipo  = prefs.getBool("en_lip", DEFAULT_ENABLE_LIPO);
 
         config.cal_temp_factor  = prefs.getFloat("c_tmp_f", DEFAULT_CAL_TEMP_FACTOR);
         config.cal_solar_factor = prefs.getFloat("c_sol_f", DEFAULT_CAL_SOLAR_FACTOR);
@@ -192,7 +204,7 @@ public:
 
         config.temp_source  = DEFAULT_TEMP_SOURCE;
         config.enable_solar = true;
-        config.enable_lipo  = false;
+        config.enable_lipo  = DEFAULT_ENABLE_LIPO;
 
         config.cal_temp_factor  = DEFAULT_CAL_TEMP_FACTOR;
         config.cal_solar_factor = DEFAULT_CAL_SOLAR_FACTOR;

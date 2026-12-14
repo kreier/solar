@@ -75,6 +75,8 @@ export class Database {
     if (payload.batch_samples && payload.batch_samples.length > 0) {
       const count = payload.batch_samples.length;
       const batchStmts: D1PreparedStatement[] = [];
+      let lastLipoMv = payload.lipo_mv;
+      let lastTempC = payload.temp_c;
       for (let i = 0; i < count; i++) {
         const sample = payload.batch_samples[i];
         // Use exact uptime_s delta if available; fall back to 10-minute spacing
@@ -87,9 +89,18 @@ export class Database {
           : nowMs - (count - i) * 10 * 60 * 1000;
         const sampleTime = new Date(sampleTimeMs).toISOString();
 
+        if (!sample.solar_only && sample.lipo_mv != null) {
+          lastLipoMv = sample.lipo_mv;
+        }
+        if (!sample.solar_only && sample.temp_c != null) {
+          lastTempC = sample.temp_c;
+        }
+
         const sSolarV = sample.solar_mv / 1000.0;
-        const sLipoV = sample.lipo_mv / 1000.0;
-        const sTempMv = Math.round(sample.temp_c * 10.0);
+        const sLipoMv = sample.lipo_mv ?? lastLipoMv;
+        const sLipoV = sLipoMv / 1000.0;
+        const sTempC = sample.temp_c ?? lastTempC;
+        const sTempMv = Math.round(sTempC * 10.0);
 
         batchStmts.push(
           this.db
@@ -111,9 +122,9 @@ export class Database {
               sampleTime,
               sample.solar_mv,
               sSolarV,
-              sample.lipo_mv,
+              sLipoMv,
               sLipoV,
-              sample.temp_c,
+              sTempC,
               sTempMv,
               sample.boot_count ?? null,
               JSON.stringify(sample),

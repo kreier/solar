@@ -91,6 +91,21 @@ Edge-native telemetry fleet monitoring for ESP32 microcontrollers measuring sola
 
 ---
 
+## Operational Modes & Daily Power Consumption
+
+The firmware supports four operational modes configurable via the Soft-AP portal, serial console (`SET POWER_MODE=<0-3>`), or web dashboard. From `v1.2.3-canary` onward, all modes collect **solar voltage and solar power every 2 minutes between 06:00 and 18:00**, while temperature, LiPo voltage, and full INA3221 metrics are recorded every **10 minutes** (and all metrics every 10 minutes overnight 18:00–06:00).
+
+| Mode | Name | Sleep Type | Sampling & Upload Cadence | Est. Daily Consumption |
+| :--- | :--- | :--- | :--- | :--- |
+| **0** | **Low Power** | Deep Sleep (~15 µA) | Wakes every **2 min** (06:00–18:00) or **10 min** (18:00–06:00) to store readings in RTC memory; **hourly** Wi-Fi batch upload; daily OTA check | **~1.5 – 5 mAh / day** *(board LDO dependent)* |
+| **1** | **Active** | Light Sleep (~1.0 mA) | Samples every **30 s**; averages 4 samples (2 min) for daytime solar and 20 samples (10 min) for full telemetry; uploads every **10 min**; hourly OTA check | **~30 – 45 mAh / day** |
+| **2** | **Verbose** | Light Sleep (~1.0 mA) | Same 30 s sampling and 10 min upload cadence as Active, with full UART serial diagnostics on every 30 s wake | **~35 – 55 mAh / day** |
+| **3** | **Monitor** | Light Sleep (~1.0 mA) | Same 30 s sampling and 10 min upload cadence as Active, plus a **13-channel 2.4 GHz Wi-Fi & BLE environmental scan** (~13 s) before each 10 min upload | **~80 – 100 mAh / day** |
+
+> **Note**: Estimates assume a ~1.2 s Wi-Fi/TLS upload (~120 mA average) and a low-quiescent LDO (such as WEMOS LOLIN32). Boards with always-on USB-UART bridges or higher-quiescent regulators will draw additional baseline current.
+
+---
+
 ## Firmware Compilation & Flashing
 
 ### Using PlatformIO (Recommended)

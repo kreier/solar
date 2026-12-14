@@ -10,9 +10,12 @@
 #include "double_reset.h"
 #include "portal_manager.h"
 #include "monitor_manager.h"
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+#include "s2_display_sd.h"
+#endif
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.2.2-canary"
+#define FIRMWARE_VERSION "1.2.3-canary"
 #endif
 
 #ifndef TARGET_BOARD
@@ -25,13 +28,16 @@
 RTC_DATA_ATTR CycleBenchmark rtc_prev_cycle = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false};
 RTC_DATA_ATTR int rtc_boot_count = 0;
 RTC_DATA_ATTR int rtc_upload_count = 0;
+RTC_DATA_ATTR bool rtc_time_synced = false;
+RTC_DATA_ATTR int64_t rtc_time_offset_s = 0;
+RTC_DATA_ATTR uint8_t rtc_mode0_slot = 0;
 RTC_DATA_ATTR BufferedSample rtc_samples[MAX_RTC_SAMPLES];
 RTC_DATA_ATTR uint8_t rtc_sample_head = 0;
 RTC_DATA_ATTR uint8_t rtc_sample_count = 0;
 RTC_DATA_ATTR uint8_t rtc_bssid[6] = {0};
 RTC_DATA_ATTR int32_t rtc_channel = 0;
 
-// 10-minute rolling accumulator for Active (1), Verbose (2), and Monitor (3) modes
+// 10-minute rolling accumulator (20 x 30s samples) for Active (1), Verbose (2), and Monitor (3) modes
 uint8_t active_sample_count = 0;
 float active_temp_sum = 0.0f;
 int32_t active_solar_sum = 0;
@@ -47,12 +53,82 @@ float active_ch3_ma_sum = 0.0f;
 float active_ch3_mw_sum = 0.0f;
 float active_ch3_res_sum = 0.0f;
 
+// 2-minute solar accumulator (4 x 30s samples) for daytime (06:00-18:00) high-res solar logging
+uint8_t solar_2m_count = 0;
+int32_t solar_2m_mv_sum = 0;
+float solar_2m_mw_sum = 0.0f;
+
+static inline int getLocalHour() {
+    if (!rtc_time_synced) return -1;
+    int64_t localSec = (int64_t)getRtcUptimeSeconds() + rtc_time_offset_s;
+    int64_t secOfDay = localSec % 86400LL;
+    if (secOfDay < 0) secOfDay += 86400LL;
+    return (int)(secOfDay / 3600LL);
+}
+
+static inline bool isDaytimeSolarWindow() {
+    int h = getLocalHour();
+    return (h >= 6 && h < 18); // 6:00 AM to 18:00 (6:00 PM)
+}
+
+static inline float computeSolarPowerMw(const AdcReadings &r, const Ina3221Readings &inaData, float staticLoadOhm) {
+    if (inaData.present) {
+        return inaData.ch1_solar_mw;
+    } else if (staticLoadOhm > 0.0f && r.solar_v > 0.0f) {
+        return (r.solar_v * r.solar_v / staticLoadOhm) * 1000.0f;
+    }
+    return 0.0f;
+}
+
 AdcReader adc;
 Ina3221Reader ina;
 AppConfigManager configMgr;
 SolarConfig config;
 CycleTimer timer;
 DoubleResetDetector drd(3500); // 3.5-second double reset window for reliable manual portal entry
+
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+S2DisplaySdManager s2Mgr;
+RTC_DATA_ATTR uint8_t rtc_s2_page = 0;
+RTC_DATA_ATTR uint32_t rtc_s2_touch_threshold = 0;
+RTC_DATA_ATTR uint32_t rtc_s2_touch_thresholds[5] = {0};
+RTC_DATA_ATTR float rtc_energy_slots[144] = {0}; // 144 x 10-min slots = 24h energy (mWh)
+RTC_DATA_ATTR uint8_t rtc_energy_head = 0;
+RTC_DATA_ATTR float rtc_last_solar_v = 0.0f;
+RTC_DATA_ATTR float rtc_last_power_mw = 0.0f;
+RTC_DATA_ATTR float rtc_last_lipo_v = 0.0f;
+
+static inline float getEnergy24hMwh() {
+    float sum = 0.0f;
+    for (int i = 0; i < 144; i++) sum += rtc_energy_slots[i];
+    return sum;
+}
+
+static inline void recordEnergySlot(float powerMw, uint32_t durationSec) {
+    float mwh = powerMw * ((float)durationSec / 3600.0f);
+    rtc_energy_slots[rtc_energy_head] = mwh;
+    rtc_energy_head = (rtc_energy_head + 1) % 144;
+}
+
+static void handleS2TouchWakeScreen() {
+    s2Mgr.setBacklight(true);
+    s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+
+    unsigned long lastInteractionMs = millis();
+    bool prevTouch = true; // Finger/button may still be active at wake
+    while (millis() - lastInteractionMs < 10000) {
+        bool touched = s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds);
+        if (touched && !prevTouch) {
+            rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
+            s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+            lastInteractionMs = millis();
+        }
+        prevTouch = touched;
+        delay(50);
+    }
+    s2Mgr.setBacklight(false);
+}
+#endif
 
 // Forward declarations
 bool connectToWiFi();
@@ -80,6 +156,25 @@ void setup() {
         }
     }
 
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+    esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
+    if (wakeCause == ESP_SLEEP_WAKEUP_UNDEFINED) {
+        s2Mgr.inspectTfCard();
+        rtc_s2_touch_threshold = s2Mgr.calibrateTouchThreshold(rtc_s2_touch_thresholds);
+    } else if (rtc_s2_touch_threshold == 0) {
+        rtc_s2_touch_threshold = s2Mgr.calibrateTouchThreshold(rtc_s2_touch_thresholds);
+    }
+    bool alwaysOn = (config.power_mode >= 2);
+    s2Mgr.initDisplay(alwaysOn);
+    if ((wakeCause == ESP_SLEEP_WAKEUP_TOUCHPAD || wakeCause == ESP_SLEEP_WAKEUP_GPIO) && !alwaysOn) {
+        handleS2TouchWakeScreen();
+        s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+        if (config.power_mode == 0) {
+            SleepManager::enterDeepSleep(isDaytimeSolarWindow() ? 120 : 600);
+        }
+    }
+#endif
+
     // Check for Double Reset
     bool isDoubleReset = drd.detect();
 
@@ -90,6 +185,9 @@ void setup() {
         } else {
             Serial.println(F("[Boot] Wi-Fi not configured: Launching Soft-AP configuration portal..."));
         }
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+        s2Mgr.renderPortalInfo("Solar Phy My Hung", "12345678", "192.168.4.1");
+#endif
         PortalManager::runPortal(config, configMgr, adc, ina, 120);
     }
 }
@@ -104,6 +202,7 @@ bool connectToWiFi() {
     Serial.printf("[WiFi] Connecting to '%s'...\n", config.wifi_ssid);
 
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false); // Prevent modem sleep from stalling TLS writes on ESP32-S2
 
     // Set regulatory domain to allow channels 1..13 (Vietnam / Worldwide)
     wifi_country_t country = {
@@ -257,6 +356,9 @@ void checkSerialConfiguration() {
             Serial.println(F("[Config] Configuration updated and saved to NVS."));
         } else if (line.equalsIgnoreCase("PORTAL")) {
             Serial.println(F("[Config] Launching Soft-AP configuration portal via serial command..."));
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+            s2Mgr.renderPortalInfo("Solar Phy My Hung", "12345678", "192.168.4.1");
+#endif
             PortalManager::runPortal(config, configMgr, adc, ina, 120);
         } else if (line.equalsIgnoreCase("OTA")) {
             Serial.println(F("[OTA] Manual OTA update check requested via serial..."));
@@ -276,12 +378,9 @@ BufferedSample buildBufferedSample(uint32_t bootCount, const AdcReadings &r, con
     s.solar_mv = r.solar_mv;
     s.lipo_mv = r.lipo_mv;
     s.temp_c = r.temp_c;
-    if (inaData.present) {
-        s.power_mw = inaData.ch1_solar_mw;
-    } else if (staticLoadOhm > 0.0f && r.solar_v > 0.0f) {
-        s.power_mw = (r.solar_v * r.solar_v / staticLoadOhm) * 1000.0f;
-    }
+    s.power_mw = computeSolarPowerMw(r, inaData, staticLoadOhm);
     s.has_ina = inaData.present;
+    s.solar_only = false;
     if (inaData.present) {
         s.ch1_solar_v = inaData.ch1_solar_v;
         s.ch1_solar_ma = inaData.ch1_solar_ma;
@@ -294,6 +393,17 @@ BufferedSample buildBufferedSample(uint32_t bootCount, const AdcReadings &r, con
         s.ch3_load_mw = inaData.ch3_load_mw;
         s.ch3_load_res_ohm = inaData.ch3_load_res_ohm;
     }
+    return s;
+}
+
+BufferedSample buildSolarOnlySample(uint32_t bootCount, int solarMv, float powerMw) {
+    BufferedSample s;
+    memset(&s, 0, sizeof(s));
+    s.boot_count = bootCount;
+    s.uptime_s = getRtcUptimeSeconds();
+    s.solar_mv = solarMv;
+    s.power_mw = powerMw;
+    s.solar_only = true;
     return s;
 }
 
@@ -332,6 +442,9 @@ void runCycle() {
     }
 
     // 1. Measure ADC sensors with modern adc_cali_raw_to_voltage and configurable factors
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+    s2Mgr.enablePeripheralPower(); // Ensure GPIO14 is HIGH for VBAT divider on GPIO9
+#endif
     timer.markMeasureStart();
     AdcReadings readings = adc.readSensors(
         config.pin_temp, config.pin_solar, config.pin_lipo,
@@ -350,6 +463,30 @@ void runCycle() {
         }
     }
     timer.markMeasureEnd();
+
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+    {
+        float pwrMw = computeSolarPowerMw(readings, inaData, config.static_load_ohm);
+        rtc_last_solar_v = readings.solar_v;
+        rtc_last_power_mw = pwrMw;
+        rtc_last_lipo_v = readings.lipo_v;
+
+        // Record energy slot (in Mode 0 on every wake; in Mode 1/2/3 on every 20th sample = 10 min)
+        if (config.power_mode == 0) {
+            recordEnergySlot(pwrMw, isDaytimeSolarWindow() ? 120 : 600);
+        } else if (active_sample_count == 19) {
+            recordEnergySlot(pwrMw, 600);
+        }
+
+        if (config.power_mode >= 2) {
+            if (s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds)) {
+                rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
+            }
+            s2Mgr.setBacklight(true);
+            s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+        }
+    }
+#endif
 
     if (isVerbose) {
         Serial.printf("[Sensors] Local Temp:  %.1f °C (%d mV) [%s]\n",
@@ -382,21 +519,54 @@ void runCycle() {
 
     // 2. Power Saving & Operating Mode Decision
     // ==========================================
+    bool daytime = isDaytimeSolarWindow();
 
-    // Category 1: Low Power Mode (Deep Sleep, 10m RTC sample, 1h batch upload, 24h OTA)
+    // Category 1: Low Power Mode (Deep Sleep, 1h batch upload, 24h OTA)
+    // Daytime (06:00-18:00): wakes every 2m (120s) for solar V/P, full sample every 10m (30 slots/hr)
+    // Nighttime (18:00-06:00): wakes every 10m (600s) for full sample (6 slots/hr)
     if (config.power_mode == 0) {
-        // Hold up to 5 prior samples in RTC rotating buffer; 6th sample is sent as current payload.
-        // If fewer than 5 prior samples are buffered and not initial cycle, buffer current sample and sleep.
-        if (rtc_sample_count < 5 && !isInitialCycle) {
-            BufferedSample curSample = buildBufferedSample(timer.getBootCount(), readings, inaData, config.static_load_ohm);
-            pushRtcSample(curSample);
-            Serial.printf("[Power] Low Power: Sample #%d/6 recorded in RTC buffer. Entering DEEP SLEEP (10m)...\n", rtc_sample_count);
-            timer.finalizeAndSaveForNextCycle();
-            SleepManager::enterDeepSleep(600);
-            return;
+        if (!isInitialCycle) {
+            if (daytime) {
+                if (rtc_mode0_slot < 29) {
+                    if ((rtc_mode0_slot % 5) == 0) {
+                        BufferedSample curSample = buildBufferedSample(timer.getBootCount(), readings, inaData, config.static_load_ohm);
+                        pushRtcSample(curSample);
+                    } else {
+                        float curPowerMw = computeSolarPowerMw(readings, inaData, config.static_load_ohm);
+                        BufferedSample solarSample = buildSolarOnlySample(timer.getBootCount(), readings.solar_mv, curPowerMw);
+                        pushRtcSample(solarSample);
+                    }
+                    rtc_mode0_slot++;
+                    Serial.printf("[Power] Low Power (Day): Slot #%d/30 recorded in RTC (%s). Entering DEEP SLEEP (2m)...\n",
+                                  rtc_mode0_slot, ((rtc_mode0_slot - 1) % 5 == 0) ? "Full" : "Solar-only");
+                    timer.finalizeAndSaveForNextCycle();
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+                    s2Mgr.setBacklight(false);
+                    s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+#endif
+                    SleepManager::enterDeepSleep(120);
+                    return;
+                }
+                rtc_mode0_slot = 0;
+            } else {
+                rtc_mode0_slot = 0;
+                if (rtc_sample_count < 5) {
+                    BufferedSample curSample = buildBufferedSample(timer.getBootCount(), readings, inaData, config.static_load_ohm);
+                    pushRtcSample(curSample);
+                    Serial.printf("[Power] Low Power (Night): Sample #%d/6 recorded in RTC buffer. Entering DEEP SLEEP (10m)...\n", rtc_sample_count);
+                    timer.finalizeAndSaveForNextCycle();
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+                    s2Mgr.setBacklight(false);
+                    s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+#endif
+                    SleepManager::enterDeepSleep(600);
+                    return;
+                }
+            }
         }
 
         if (isInitialCycle) {
+            rtc_mode0_slot = 0;
             Serial.println(F("[Power] Low Power: Initial reset cycle, transmitting immediate telemetry..."));
         } else {
             Serial.printf("[Power] Low Power: Initiating batch upload (%d buffered + current sample)...\n", rtc_sample_count);
@@ -404,7 +574,8 @@ void runCycle() {
     }
 
     // Categories 2, 3, 4: Active (1), Verbose (2), Monitor (3)
-    // 1-minute measurements, averaged into a 10-minute slot
+    // 30-second measurements: 4 samples = 2-minute solar average (stored during 06:00-18:00),
+    // 20 samples = 10-minute full average
     else {
         active_sample_count++;
         active_temp_sum += readings.temp_c;
@@ -423,20 +594,60 @@ void runCycle() {
             active_ch3_res_sum += inaData.ch3_load_res_ohm;
         }
 
-        // If fewer than 10 samples (10 minutes not reached) and not initial cycle after reset, return to Light Sleep
-        if (active_sample_count < 10 && !isInitialCycle) {
+        float curPowerMw = computeSolarPowerMw(readings, inaData, config.static_load_ohm);
+        solar_2m_count++;
+        solar_2m_mv_sum += readings.solar_mv;
+        solar_2m_mw_sum += curPowerMw;
+
+        if (solar_2m_count >= 4) {
+            int avgSolarMv = solar_2m_mv_sum / solar_2m_count;
+            float avgPowerMw = solar_2m_mw_sum / (float)solar_2m_count;
+            solar_2m_count = 0;
+            solar_2m_mv_sum = 0;
+            solar_2m_mw_sum = 0.0f;
+
+            if (daytime && active_sample_count < 20 && !isInitialCycle) {
+                BufferedSample solarSample = buildSolarOnlySample(timer.getBootCount(), avgSolarMv, avgPowerMw);
+                pushRtcSample(solarSample);
+                if (config.power_mode == 2 || config.power_mode == 3) {
+                    Serial.printf("[Power] %s: 2-min solar average buffered (Sol: %dmV, Pwr: %.1fmW)\n",
+                                  (config.power_mode == 3) ? "Monitor" : "Verbose", avgSolarMv, avgPowerMw);
+                }
+            }
+        }
+
+        // If fewer than 20 samples (10 minutes not reached) and not initial cycle after reset, return to Light Sleep
+        if (active_sample_count < 20 && !isInitialCycle) {
             if (config.power_mode == 2 || config.power_mode == 3) {
-                float curPwr = inaData.present ? inaData.ch1_solar_mw : 0.0f;
-                Serial.printf("[Power] %s: Sample #%d/10 recorded (Temp: %.1fC, Sol: %dmV, Bat: %dmV, Pwr: %.1fmW). Sleeping 60s...\n",
+                Serial.printf("[Power] %s: Sample #%d/20 recorded (Temp: %.1fC, Sol: %dmV, Bat: %dmV, Pwr: %.1fmW). Sleeping 30s...\n",
                               (config.power_mode == 3) ? "Monitor" : "Verbose",
-                              active_sample_count, readings.temp_c, readings.solar_mv, readings.lipo_mv, curPwr);
+                              active_sample_count, readings.temp_c, readings.solar_mv, readings.lipo_mv, curPowerMw);
             }
             timer.finalizeAndSaveForNextCycle();
-            SleepManager::enterLightSleep(60);
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+            if (config.power_mode <= 1) {
+                s2Mgr.setBacklight(false);
+            }
+            s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+#endif
+            SleepManager::enterLightSleep(30);
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+            {
+                esp_sleep_wakeup_cause_t lc = esp_sleep_get_wakeup_cause();
+                if (lc == ESP_SLEEP_WAKEUP_TOUCHPAD || lc == ESP_SLEEP_WAKEUP_GPIO) {
+                    if (config.power_mode == 1) {
+                        handleS2TouchWakeScreen();
+                    } else {
+                        rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
+                        s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+                    }
+                }
+            }
+#endif
             return;
         }
 
-        // 10 samples reached (or initial reset cycle): calculate average
+        // 20 samples reached (or initial reset cycle): calculate 10-minute average
         if (isInitialCycle) {
             Serial.println(F("[Power] Post-reset initial cycle: Submitting current telemetry immediately..."));
         } else {
@@ -479,6 +690,9 @@ void runCycle() {
         active_ch3_ma_sum = 0.0f;
         active_ch3_mw_sum = 0.0f;
         active_ch3_res_sum = 0.0f;
+        solar_2m_count = 0;
+        solar_2m_mv_sum = 0;
+        solar_2m_mw_sum = 0.0f;
     }
 
     // Category 4 (Monitor Mode): Run Wi-Fi Channel Occupancy & BLE Scan
@@ -553,12 +767,32 @@ void runCycle() {
     timer.finalizeAndSaveForNextCycle();
 
     // 4. Enter Sleep
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+    if (config.power_mode <= 1) {
+        s2Mgr.setBacklight(false);
+    }
+    s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+#endif
     if (config.power_mode == 0) {
-        Serial.println(F("[Power] Entering DEEP SLEEP for 10 minutes (600s)..."));
-        SleepManager::enterDeepSleep(600);
+        uint32_t sleepSec = isDaytimeSolarWindow() ? 120 : 600;
+        Serial.printf("[Power] Entering DEEP SLEEP for %u seconds...\n", (unsigned)sleepSec);
+        SleepManager::enterDeepSleep(sleepSec);
     } else {
-        Serial.println(F("[Power] Entering LIGHT SLEEP for 60 seconds..."));
-        SleepManager::enterLightSleep(60);
+        Serial.println(F("[Power] Entering LIGHT SLEEP for 30 seconds..."));
+        SleepManager::enterLightSleep(30);
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+        {
+            esp_sleep_wakeup_cause_t lc = esp_sleep_get_wakeup_cause();
+            if (lc == ESP_SLEEP_WAKEUP_TOUCHPAD || lc == ESP_SLEEP_WAKEUP_GPIO) {
+                if (config.power_mode == 1) {
+                    handleS2TouchWakeScreen();
+                } else {
+                    rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
+                    s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+                }
+            }
+        }
+#endif
     }
 }
 

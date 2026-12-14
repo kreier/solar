@@ -554,16 +554,19 @@ export function renderDashboardHtml(workerUrl?: string): string {
           <div style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;">CH1 Solar Panel Input</div>
           <div style="font-size:1.35rem;font-weight:700;color:var(--solar);" id="ina-solar-pwr">-- mW</div>
           <div style="font-size:0.8rem;color:var(--text-muted);" id="ina-solar-details">-- V &bull; -- mA</div>
+          <div style="font-size:0.72rem;color:var(--text-muted);margin-top:0.25rem;" id="ina-ch1-minmax">24h Min/Max: -- / --</div>
         </div>
         <div style="background:var(--bg-inset);padding:0.85rem;border-radius:6px;border:1px solid var(--border);display:none;" id="ina-ch2-box">
           <div style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;">CH2 Battery / Aux</div>
           <div style="font-size:1.35rem;font-weight:700;color:var(--battery);" id="ina-ch2-pwr">-- mW</div>
           <div style="font-size:0.8rem;color:var(--text-muted);" id="ina-ch2-details">-- V &bull; -- mA</div>
+          <div style="font-size:0.72rem;color:var(--text-muted);margin-top:0.25rem;" id="ina-ch2-minmax">24h Min/Max: -- / --</div>
         </div>
         <div style="background:var(--bg-inset);padding:0.85rem;border-radius:6px;border:1px solid var(--border);" id="ina-ch3-box">
           <div style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;">CH3 Connected Load</div>
           <div style="font-size:1.35rem;font-weight:700;color:var(--timing);" id="ina-load-pwr">-- mW</div>
           <div style="font-size:0.8rem;color:var(--text-muted);" id="ina-load-details">-- V &bull; -- mA &bull; Res: -- &Omega;</div>
+          <div style="font-size:0.72rem;color:var(--text-muted);margin-top:0.25rem;" id="ina-ch3-minmax">24h Min/Max: -- / --</div>
         </div>
       </div>
     </div>
@@ -647,6 +650,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
           <button class="active" data-range="recent" data-days="0">Recent (30)</button>
           <button data-range="day" data-days="1">1 Day</button>
           <button data-range="week" data-days="7">1 Week</button>
+          <button data-range="14d" data-days="14">14 Days</button>
           <button data-range="month" data-days="30">1 Month</button>
         </div>
       </div>
@@ -666,6 +670,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
           <button class="active" data-range="recent" data-days="0">Recent (30)</button>
           <button data-range="day" data-days="1">1 Day</button>
           <button data-range="week" data-days="7">1 Week</button>
+          <button data-range="14d" data-days="14">14 Days</button>
           <button data-range="month" data-days="30">1 Month</button>
         </div>
       </div>
@@ -721,6 +726,15 @@ export function renderDashboardHtml(workerUrl?: string): string {
           <div class="subtitle" id="rf-subtitle">Today's 2.4 GHz channels (1–13, BLE) and 7-day diurnal trend comparison</div>
         </div>
         <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;" onclick="event.stopPropagation()">
+          <div class="btn-group" id="rf-type-toggle" title="Toggle between Wi-Fi and BLE multi-day history">
+            <button class="active" data-rf-type="wifi" onclick="setRfMetricType('wifi')">Wi-Fi</button>
+            <button data-rf-type="ble" onclick="setRfMetricType('ble')">BLE</button>
+          </div>
+          <div class="btn-group" id="rf-days-toggle" title="Select multi-day history range">
+            <button class="active" data-rf-days="7" onclick="setRfDays(7)">7D</button>
+            <button data-rf-days="14" onclick="setRfDays(14)">14D</button>
+            <button data-rf-days="28" onclick="setRfDays(28)">28D</button>
+          </div>
           <div class="btn-group" id="rf-mode-toggle" title="Toggle between 30-minute Peak and Average visualization">
             <button class="active" data-rf-mode="peak" onclick="setRfDisplayMode('peak')">Peak</button>
             <button data-rf-mode="avg" onclick="setRfDisplayMode('avg')">Average</button>
@@ -772,7 +786,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
         <a href="https://github.com/kreier/solar" target="_blank">kreier/solar on GitHub</a> &bull;
         <span>Website v1.2.0</span> &bull;
         <span>Firmware v<span id="fw-version">1.1.13</span> (Stable)</span> &bull;
-        <span class="badge badge-amber" style="padding:0.1rem 0.4rem;">v1.2.2-canary</span> &bull;
+        <span class="badge badge-amber" style="padding:0.1rem 0.4rem;">v1.2.3-canary</span> &bull;
         <a href="javascript:void(0)" onclick="openFlashModal()">Web Firmware Flasher</a>
       </p>
     </footer>
@@ -784,7 +798,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="modal-header">
         <div class="modal-title">
           <span>⚡ Web Firmware Installer</span>
-          <span class="badge badge-amber" id="modal-ver-badge">v1.2.2-canary</span>
+          <span class="badge badge-amber" id="modal-ver-badge">v1.2.3-canary</span>
         </div>
         <button class="modal-close-btn" onclick="closeFlashModal()" title="Close dialog">✕</button>
       </div>
@@ -896,7 +910,8 @@ export function renderDashboardHtml(workerUrl?: string): string {
               <div>
                 <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Firmware Version:</label>
                 <select id="otaFwSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:var(--bg-inset);color:var(--text);border:1px solid var(--border);border-radius:6px;">
-                  <option value="1.2.2-canary" selected>v1.2.2 Canary (Latest: 50.6s INA3221 Hardware Averaging)</option>
+                  <option value="1.2.3-canary" selected>v1.2.3 Canary (Latest: 2-min Daytime Solar &amp; 14d/28d UI)</option>
+                  <option value="1.2.2-canary">v1.2.2 Canary (50.6s INA3221 Hardware Averaging)</option>
                   <option value="1.2.1-canary">v1.2.1 Canary (10-Cycle INA3221 Averaging)</option>
                   <option value="1.2.0-canary">v1.2.0 Canary (Bidirectional INA3221 Current, CH2/CH3 Curves)</option>
                   <option value="1.1.13-canary">v1.1.13 Canary (Wi-Fi Fallback, Ring Buffer, Live Last Seen)</option>
@@ -2687,6 +2702,36 @@ let currentFlashMode = "clean";
             if (inaCard) {
               inaCard.style.display = "block";
 
+              // Compute 24h min/max for CH1, CH2, CH3 from cachedHistory
+              const cutoff24h = Date.now() - 24 * 3600 * 1000;
+              const stats = {
+                ch1: { minP: Infinity, maxP: -Infinity, minV: Infinity, maxV: -Infinity },
+                ch2: { minP: Infinity, maxP: -Infinity, minV: Infinity, maxV: -Infinity },
+                ch3: { minP: Infinity, maxP: -Infinity, minV: Infinity, maxV: -Infinity }
+              };
+              const updateStat = (s, chObj) => {
+                if (!chObj) return;
+                const p = (chObj.power_mw !== undefined) ? Number(chObj.power_mw) : ((Number(chObj.voltage_v) || 0) * (Number(chObj.current_ma) || 0));
+                const v = Number(chObj.voltage_v) || 0;
+                if (!isNaN(p)) { if (p < s.minP) s.minP = p; if (p > s.maxP) s.maxP = p; }
+                if (!isNaN(v)) { if (v < s.minV) s.minV = v; if (v > s.maxV) s.maxV = v; }
+              };
+              (cachedHistory || []).forEach(rec => {
+                if (!rec || !rec.raw_payload) return;
+                if (new Date(rec.timestamp).getTime() < cutoff24h) return;
+                try {
+                  const rRaw = typeof rec.raw_payload === "string" ? JSON.parse(rec.raw_payload) : rec.raw_payload;
+                  const rIna = rRaw && rRaw.ina3221;
+                  if (!rIna) return;
+                  updateStat(stats.ch1, rIna.ch1_solar || rIna.ch1);
+                  updateStat(stats.ch2, rIna.ch2_battery || rIna.ch2_bat || rIna.ch2_lipo || rIna.ch2_aux || rIna.ch2 || rIna.ch2_load);
+                  updateStat(stats.ch3, rIna.ch3_load || rIna.ch3);
+                } catch (_) {}
+              });
+              const fmtMinMax = (s) => (s.minP !== Infinity)
+                ? \`24h: \${s.minP.toFixed(1)} – \${s.maxP.toFixed(1)} mW • \${s.minV.toFixed(2)} – \${s.maxV.toFixed(2)} V\`
+                : "24h Min/Max: -- / --";
+
               // Channel 1: Solar Panel
               const ch1 = ina.ch1_solar || ina.ch1;
               const ch1Box = document.getElementById("ina-ch1-box");
@@ -2697,8 +2742,10 @@ let currentFlashMode = "clean";
                 const ma = ch1.current_ma || 0;
                 const elPwr = document.getElementById("ina-solar-pwr");
                 const elDet = document.getElementById("ina-solar-details");
+                const elMm = document.getElementById("ina-ch1-minmax");
                 if (elPwr) elPwr.textContent = pwr.toFixed(1) + " mW";
                 if (elDet) elDet.textContent = \`\${v.toFixed(2)} V • \${ma.toFixed(1)} mA\`;
+                if (elMm) elMm.textContent = fmtMinMax(stats.ch1);
               } else if (ch1Box) {
                 ch1Box.style.display = "none";
               }
@@ -2715,8 +2762,10 @@ let currentFlashMode = "clean";
                   const res = (ch2.resistance_ohm && ch2.resistance_ohm > 0) ? \` • Res: \${ch2.resistance_ohm.toFixed(1)} Ω\` : "";
                   const elPwr = document.getElementById("ina-ch2-pwr");
                   const elDet = document.getElementById("ina-ch2-details");
+                  const elMm = document.getElementById("ina-ch2-minmax");
                   if (elPwr) elPwr.textContent = pwr.toFixed(1) + " mW";
                   if (elDet) elDet.textContent = \`\${v.toFixed(2)} V • \${ma.toFixed(1)} mA\${res}\`;
+                  if (elMm) elMm.textContent = fmtMinMax(stats.ch2);
                 } else {
                   ch2Box.style.display = "none";
                 }
@@ -2733,8 +2782,10 @@ let currentFlashMode = "clean";
                 const res = (ch3.resistance_ohm && ch3.resistance_ohm > 0) ? \` • Res: \${ch3.resistance_ohm.toFixed(1)} Ω\` : "";
                 const elPwr = document.getElementById("ina-load-pwr");
                 const elDet = document.getElementById("ina-load-details");
+                const elMm = document.getElementById("ina-ch3-minmax");
                 if (elPwr) elPwr.textContent = pwr.toFixed(1) + " mW";
                 if (elDet) elDet.textContent = \`\${v.toFixed(2)} V • \${ma.toFixed(1)} mA\${res}\`;
+                if (elMm) elMm.textContent = fmtMinMax(stats.ch3);
               } else if (ch3Box) {
                 ch3Box.style.display = "none";
               }
@@ -3082,7 +3133,7 @@ let currentFlashMode = "clean";
       if (range === "recent") {
         records = records.slice(-30);
       } else {
-        const spanDays = range === "day" ? 1 : (range === "week" ? 7 : 30);
+        const spanDays = range === "day" ? 1 : (range === "week" ? 7 : (range === "14d" ? 14 : 30));
         const cutoff = Date.now() - spanDays * 24 * 60 * 60 * 1000;
         records = records.filter(r => new Date(r.timestamp).getTime() >= cutoff);
         // Downsample by bucket-averaging to keep the chart responsive
@@ -3116,7 +3167,7 @@ let currentFlashMode = "clean";
       }
       const subEl = document.getElementById("history-subtitle");
       if (subEl) {
-        const names = { recent: "Most recent 30 transmissions", day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days" };
+        const names = { recent: "Most recent 30 transmissions", day: "Last 24 hours", week: "Last 7 days", "14d": "Last 14 days", month: "Last 30 days" };
         subEl.textContent = names[range] + " • Solar panel, LiPo battery voltage, and local enclosure temperature";
       }
 
@@ -3126,6 +3177,24 @@ let currentFlashMode = "clean";
         if (range === "day") return time;
         return d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
       });
+
+      // For 1-week view, pick the single point closest to 10:00 AM on each day so labels stay horizontal
+      const weekTickLabels = new Array(records.length).fill(null);
+      if (range === "week" && records.length > 0) {
+        const bestPerDay = {};
+        records.forEach((r, idx) => {
+          const d = new Date(r.timestamp);
+          const dayKey = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+          const target = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 10, 0, 0, 0).getTime();
+          const diff = Math.abs(d.getTime() - target);
+          if (!bestPerDay[dayKey] || diff < bestPerDay[dayKey].diff) {
+            bestPerDay[dayKey] = { idx, diff, label: d.toLocaleDateString([], { month: "short", day: "numeric" }) + " 10:00" };
+          }
+        });
+        Object.values(bestPerDay).forEach(entry => {
+          if (entry.diff <= 3 * 3600 * 1000) weekTickLabels[entry.idx] = entry.label;
+        });
+      }
 
       const solarData = records.map(r => r.solar_v || (r.solar_mv / 1000.0));
       const powerData = records.map(r => extractPowerMw(r));
@@ -3224,7 +3293,13 @@ let currentFlashMode = "clean";
           scales: {
             x: {
               grid: { color: cssVar("--grid") },
-              ticks: { maxTicksLimit: 12, color: cssVar("--text-muted") }
+              ticks: range === "week" ? {
+                autoSkip: false,
+                maxRotation: 0,
+                minRotation: 0,
+                color: cssVar("--text-muted"),
+                callback: (val, idx) => weekTickLabels[idx] || null
+              } : { maxTicksLimit: 12, color: cssVar("--text-muted") }
             },
             y: {
               position: "left",
@@ -3389,8 +3464,73 @@ let currentFlashMode = "clean";
           const slotEnd = new Date(slotStart.getTime() + 3600 * 1000);
 
           const dayName = slotStart.toLocaleDateString([], { weekday: "short" });
-          const timeStr = slotStart.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          const timeStr = slotStart.getHours() === 10
+            ? "10:00 AM"
+            : slotStart.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
           labels.push(\`\${dayName} \${timeStr}\`);
+
+          const slotRecs = timed.filter(r => {
+            const t = new Date(r.timestamp).getTime();
+            return t >= slotStart.getTime() && t < slotEnd.getTime();
+          });
+
+          if (slotRecs.length > 0) {
+            let worst = slotRecs[0];
+            let maxTotal = 0;
+            slotRecs.forEach(r => {
+              const tot = r.cycle_total_ms || ((r.cycle_measure_ms || 0) + (r.cycle_wifi_ms || 0) + (r.cycle_ip_ms || 0) + (r.cycle_upload_ms || 0));
+              if (tot >= maxTotal) {
+                maxTotal = tot;
+                worst = r;
+              }
+            });
+            measureMs.push(worst.cycle_measure_ms || 0);
+            wifiMs.push(worst.cycle_wifi_ms || 0);
+            ipMs.push(worst.cycle_ip_ms || 0);
+            dnsMs.push(worst.cycle_dns_ms || 0);
+            tcpMs.push(worst.cycle_tcp_ms || 0);
+            tlsMs.push(worst.cycle_tls_ms || 0);
+            postMs.push((worst.cycle_post_ms || 0) + (worst.cycle_server_ms || 0));
+            uploadMs.push(worst.cycle_upload_ms || 0);
+            timedRecords.push(worst);
+          } else {
+            measureMs.push(0);
+            wifiMs.push(0);
+            ipMs.push(0);
+            dnsMs.push(0);
+            tcpMs.push(0);
+            tlsMs.push(0);
+            postMs.push(0);
+            uploadMs.push(0);
+          }
+        }
+
+        return { labels, measureMs, wifiMs, ipMs, dnsMs, tcpMs, tlsMs, postMs, uploadMs, timedRecords };
+      }
+
+      if (range === "14d") {
+        const numSlots = 168; // 14 days * 12 two-hour slots/day (2 hours per bar)
+        const currentSlot = new Date(now);
+        currentSlot.setHours(Math.floor(currentSlot.getHours() / 2) * 2, 0, 0, 0);
+
+        const labels = [];
+        const measureMs = [];
+        const wifiMs = [];
+        const ipMs = [];
+        const dnsMs = [];
+        const tcpMs = [];
+        const tlsMs = [];
+        const postMs = [];
+        const uploadMs = [];
+        const timedRecords = [];
+
+        for (let i = numSlots - 1; i >= 0; i--) {
+          const slotStart = new Date(currentSlot.getTime() - i * 2 * 3600 * 1000);
+          const slotEnd = new Date(slotStart.getTime() + 2 * 3600 * 1000);
+
+          const dateStr = slotStart.toLocaleDateString([], { month: "short", day: "numeric" });
+          const timeStr = slotStart.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          labels.push(\`\${dateStr} \${timeStr}\`);
 
           const slotRecs = timed.filter(r => {
             const t = new Date(r.timestamp).getTime();
@@ -3501,6 +3641,8 @@ let currentFlashMode = "clean";
           subtitle.textContent = "Past 24-hour cycle execution history (active wake duration)";
         } else if (range === "week") {
           subtitle.textContent = "7-day execution trends (168 hourly peak stage durations)";
+        } else if (range === "14d") {
+          subtitle.textContent = "14-day execution trends (168 two-hour peak stage durations)";
         } else if (range === "month") {
           subtitle.textContent = "30-day historical latency (30 daily averaged stage durations)";
         }
@@ -3580,7 +3722,20 @@ let currentFlashMode = "clean";
           responsive: true,
           maintainAspectRatio: false,
           scales: {
-            x: { stacked: true, grid: { color: cssVar("--grid") }, ticks: { maxTicksLimit: range === "month" ? 15 : (range === "week" ? 14 : 12), color: cssVar("--text-muted") } },
+            x: {
+              stacked: true,
+              grid: { color: cssVar("--grid") },
+              ticks: range === "week" ? {
+                autoSkip: false,
+                maxRotation: 0,
+                minRotation: 0,
+                color: cssVar("--text-muted"),
+                callback: (val, idx) => (labels[idx] && labels[idx].includes("10:00 AM")) ? labels[idx] : null
+              } : {
+                maxTicksLimit: range === "month" ? 15 : (range === "14d" ? 14 : 12),
+                color: cssVar("--text-muted")
+              }
+            },
             y: { stacked: true, grid: { color: cssVar("--grid") }, ticks: { color: cssVar("--text-muted") }, title: { display: true, text: "Active Time (ms)", color: cssVar("--text-muted") } }
           },
           plugins: {
@@ -3662,6 +3817,8 @@ let currentFlashMode = "clean";
     let currentRfPalette = "amber";
     let isRfCollapsed = false;
     let currentRfMode = "peak";
+    let currentRfType = "wifi";
+    let currentRfDays = 7;
     try {
       const savedRfMode = localStorage.getItem("solar_rf_mode");
       if (savedRfMode === "peak" || savedRfMode === "avg") currentRfMode = savedRfMode;
@@ -3737,6 +3894,42 @@ let currentFlashMode = "clean";
       renderRfHeatmap(cachedRfRecords);
     }
 
+    function setRfMetricType(type) {
+      if (type !== "wifi" && type !== "ble") return;
+      currentRfType = type;
+      const group = document.getElementById("rf-type-toggle");
+      if (group) {
+        group.querySelectorAll("button").forEach(b => {
+          b.classList.toggle("active", b.getAttribute("data-rf-type") === type);
+        });
+      }
+      renderRfHeatmap(cachedRfRecords);
+    }
+
+    async function setRfDays(days) {
+      if (days !== 7 && days !== 14 && days !== 28) return;
+      currentRfDays = days;
+      const group = document.getElementById("rf-days-toggle");
+      if (group) {
+        group.querySelectorAll("button").forEach(b => {
+          b.classList.toggle("active", parseInt(b.getAttribute("data-rf-days"), 10) === days);
+        });
+      }
+      if (days > 7 && currentStationId) {
+        try {
+          const resp = await fetch(API_BASE + "/api/history?station_id=" + encodeURIComponent(currentStationId) + "&days=" + days);
+          if (resp.ok) {
+            const data = await resp.json();
+            renderRfHeatmap(data.measurements || []);
+            return;
+          }
+        } catch (e) {
+          console.warn("Failed to fetch extended RF history, falling back:", e);
+        }
+      }
+      renderRfHeatmap(cachedRfRecords);
+    }
+
     function setRfDisplayMode(mode) {
       if (mode !== "peak" && mode !== "avg") return;
       currentRfMode = mode;
@@ -3784,7 +3977,7 @@ let currentFlashMode = "clean";
         );
         const scanTime = latestRf ? new Date(latestRf.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
         const latestStr = scanTime ? \` • Latest scan: <b>\${scanTime}</b>\` : "";
-        subtitleEl.innerHTML = \`Past 24 hours 2.4 GHz channels (1–13, BLE) and 7-day diurnal trend comparison\${latestStr}\`;
+        subtitleEl.innerHTML = \`Past 24 hours 2.4 GHz channels (1–13, BLE) and \${currentRfDays}-day \${currentRfType === "ble" ? "BLE" : "Wi-Fi"} diurnal trend\${latestStr}\`;
       }
 
       // Sync active state of Peak/Avg mode toggle buttons
@@ -3795,7 +3988,7 @@ let currentFlashMode = "clean";
         });
       }
 
-      const numRows = 28;
+      const numRows = 14 + currentRfDays;
       const numCols = 48; // 48 half-hour timeslots
       const slotDuration = 30 * 60 * 1000;
       const nowMs = Date.now();
@@ -3827,11 +4020,13 @@ let currentFlashMode = "clean";
       today.setHours(0, 0, 0, 0);
       const todayMidnight = today.getTime();
 
-      // Generate the past 7 days info (dayLabels[0] is 6 days ago, dayLabels[6] is Today at the bottom)
+      // Generate the past N days info (dayLabels[0] is N-1 days ago, dayLabels[N-1] is Today at the bottom)
       const dayLabels = [];
-      for (let d = 6; d >= 0; d--) {
+      for (let d = currentRfDays - 1; d >= 0; d--) {
         const dDate = new Date(todayMidnight - d * 86400 * 1000);
-        const dayStr = dDate.toLocaleDateString([], { weekday: "short" });
+        const dayStr = currentRfDays > 7
+          ? dDate.toLocaleDateString([], { month: "short", day: "numeric" })
+          : dDate.toLocaleDateString([], { weekday: "short" });
         dayLabels.push({
           dateMs: dDate.getTime(),
           label: dayStr,
@@ -3847,30 +4042,28 @@ let currentFlashMode = "clean";
       // 13: BLE (Past 24 Hours)
       rowMeta.push({ group: 0, label: "BLE", title: "Bluetooth LE Density (Past 24h)", type: "ble_today" });
 
-      // 14..20: 7 Days Wi-Fi Activity (0:00 - 24:00, Today at bottom)
-      for (let i = 0; i < 7; i++) {
+      // 14..(14 + currentRfDays - 1): Selected Wi-Fi or BLE Activity for N Days (0:00 - 24:00, Today at bottom)
+      for (let i = 0; i < currentRfDays; i++) {
         const dl = dayLabels[i];
-        rowMeta.push({
-          group: 1,
-          label: dl.label,
-          title: \`Wi-Fi Activity — \${dl.label} (\${dl.fullDate})\`,
-          dayIndex: i,
-          dateMs: dl.dateMs,
-          type: "wifi_7d"
-        });
-      }
-
-      // 21..27: 7 Days BLE Devices (0:00 - 24:00, Today at bottom)
-      for (let i = 0; i < 7; i++) {
-        const dl = dayLabels[i];
-        rowMeta.push({
-          group: 2,
-          label: dl.label,
-          title: \`BLE Unique Devices — \${dl.label} (\${dl.fullDate})\`,
-          dayIndex: i,
-          dateMs: dl.dateMs,
-          type: "ble_7d"
-        });
+        if (currentRfType === "ble") {
+          rowMeta.push({
+            group: 2,
+            label: dl.label,
+            title: \`BLE Unique Devices — \${dl.label} (\${dl.fullDate})\`,
+            dayIndex: i,
+            dateMs: dl.dateMs,
+            type: "ble_7d"
+          });
+        } else {
+          rowMeta.push({
+            group: 1,
+            label: dl.label,
+            title: \`Wi-Fi Activity — \${dl.label} (\${dl.fullDate})\`,
+            dayIndex: i,
+            dateMs: dl.dateMs,
+            type: "wifi_7d"
+          });
+        }
       }
 
       // Build cell data matrix: cellData[col][row]
@@ -4067,7 +4260,7 @@ let currentFlashMode = "clean";
       // Render to Canvas
       const dpr = window.devicePixelRatio || 1;
       const width = container.clientWidth || 800;
-      const height = 580;
+      const height = 280 + currentRfDays * 14;
 
       canvas.width = width * dpr;
       canvas.height = height * dpr;
@@ -4083,9 +4276,8 @@ let currentFlashMode = "clean";
 
       const margin = { left: 54, right: 18, top: 22, bottom: 26 };
       const bleDivider = 8; // Distance between 13 channels and BLE
-      const upperAxisGap = 26; // Gap after row 13 for upper 24h X-axis + Wi-Fi 7D heading
-      const groupDivider = 22; // Gap before BLE 7-day group
-      const totalDividers = bleDivider + upperAxisGap + groupDivider;
+      const upperAxisGap = 26; // Gap after row 13 for upper 24h X-axis + multi-day heading
+      const totalDividers = bleDivider + upperAxisGap;
       const plotWidth = width - margin.left - margin.right;
       const plotHeight = height - margin.top - margin.bottom - totalDividers;
 
@@ -4102,8 +4294,6 @@ let currentFlashMode = "clean";
           currentY += bleDivider;
         } else if (r === 14) {
           currentY += upperAxisGap;
-        } else if (r === 21) {
-          currentY += groupDivider;
         }
         rowYPositions[r] = currentY;
         currentY += cellH + gapY;
@@ -4134,11 +4324,13 @@ let currentFlashMode = "clean";
       ctx.fillStyle = cssVar("--text-muted");
       ctx.fillText("2.4 GHz SPECTRUM — PAST 24 HOURS (FAR RIGHT = LAST 30 MIN)", margin.left, margin.top - 5);
 
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillText(currentRfMode === "avg" ? "WI-FI AVG ACTIVITY — LAST 7 DAYS (0:00 → 24:00, TODAY AT BOTTOM)" : "WI-FI PEAK ACTIVITY — LAST 7 DAYS (0:00 → 24:00, TODAY AT BOTTOM)", margin.left, rowYPositions[14] - 6);
-
-      ctx.fillStyle = "#38bdf8";
-      ctx.fillText("BLE DEVICE DENSITY — LAST 7 DAYS (0:00 → 24:00, TODAY AT BOTTOM)", margin.left, rowYPositions[21] - 6);
+      if (currentRfType === "ble") {
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillText(\`BLE DEVICE DENSITY — LAST \${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)\`, margin.left, rowYPositions[14] - 6);
+      } else {
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillText(currentRfMode === "avg" ? \`WI-FI AVG ACTIVITY — LAST \${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)\` : \`WI-FI PEAK ACTIVITY — LAST \${currentRfDays} DAYS (0:00 → 24:00, TODAY AT BOTTOM)\`, margin.left, rowYPositions[14] - 6);
+      }
 
       // Draw Grid Cells
       for (let c = 0; c < numCols; c++) {

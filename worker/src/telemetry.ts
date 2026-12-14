@@ -52,11 +52,24 @@ export async function handleTelemetry(request: Request, env: Env): Promise<Respo
 
   await db.insertMeasurement(payload, clientIp);
 
+  const now = new Date();
+  const tz = ((request as Request & { cf?: { timezone?: string } }).cf?.timezone) || "Asia/Ho_Chi_Minh";
+  let tzOffsetS = 7 * 3600;
+  try {
+    const utcStr = now.toLocaleString("en-US", { timeZone: "UTC" });
+    const tzStr = now.toLocaleString("en-US", { timeZone: tz });
+    tzOffsetS = Math.round((new Date(tzStr).getTime() - new Date(utcStr).getTime()) / 1000);
+  } catch {
+    tzOffsetS = 7 * 3600;
+  }
+
   return new Response(
     JSON.stringify({
       success: true,
       station_id: station.station_id,
-      timestamp: new Date().toISOString(),
+      timestamp: now.toISOString(),
+      epoch_s: Math.floor(now.getTime() / 1000),
+      tz_offset_s: tzOffsetS,
       message: "Measurement recorded successfully"
     }),
     {

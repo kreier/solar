@@ -21,13 +21,17 @@ public:
         String chip = "esp32s3";
 #elif defined(CONFIG_IDF_TARGET_ESP32C5) || defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C5_DEV) || defined(ARDUINO_ESP32C6_DEV)
         String chip = "esp32c5";
+#elif defined(CONFIG_IDF_TARGET_ESP32S2) || defined(BOARD_LILYGO_T_DISPLAY_S2)
+        String chip = "esp32s2";
 #else
         String chip = "esp32";
 #endif
 
+        String encodedStation = String(config.station_id);
+        encodedStation.replace(" ", "%20");
         String checkEndpoint = config.worker_url;
         if (checkEndpoint.endsWith("/")) checkEndpoint.remove(checkEndpoint.length() - 1);
-        checkEndpoint += "/api/ota?station_id=" + String(config.station_id) + "&version=" + currentVersion + "&chip=" + chip;
+        checkEndpoint += "/api/ota?station_id=" + encodedStation + "&version=" + currentVersion + "&chip=" + chip;
 
         Serial.printf("[OTA] Checking update at: %s\n", checkEndpoint.c_str());
 

@@ -57,9 +57,10 @@ export interface BufferedBatchSample {
   boot_count?: number;
   uptime_s?: number;
   solar_mv: number;
-  lipo_mv: number;
-  temp_c: number;
+  lipo_mv?: number;
+  temp_c?: number;
   power_mw?: number;
+  solar_only?: boolean;
   ina3221?: Ina3221Metrics;
 }
 

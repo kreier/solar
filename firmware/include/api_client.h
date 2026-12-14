@@ -12,7 +12,7 @@
 #include "monitor_manager.h"
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.2.2-canary"
+#define FIRMWARE_VERSION "1.2.3-canary"
 #endif
 
 struct BufferedSample {
@@ -23,6 +23,7 @@ struct BufferedSample {
     float temp_c;
     float power_mw;
     bool has_ina;
+    bool solar_only;
     float ch1_solar_v;
     float ch1_solar_ma;
     float ch1_solar_mw;
@@ -295,27 +296,32 @@ public:
                 s["boot_count"] = sample.boot_count;
                 s["uptime_s"] = sample.uptime_s;
                 s["solar_mv"] = sample.solar_mv;
-                s["lipo_mv"] = sample.lipo_mv;
-                s["temp_c"] = sample.temp_c;
                 s["power_mw"] = serialized(String(sample.power_mw, 2));
 
-                if (sample.has_ina) {
-                    JsonObject sIna = s["ina3221"].to<JsonObject>();
-                    JsonObject bCh1 = sIna["ch1_solar"].to<JsonObject>();
-                    bCh1["voltage_v"] = serialized(String(sample.ch1_solar_v, 3));
-                    bCh1["current_ma"] = serialized(String(sample.ch1_solar_ma, 2));
-                    bCh1["power_mw"] = serialized(String(sample.ch1_solar_mw, 2));
+                if (sample.solar_only) {
+                    s["solar_only"] = true;
+                } else {
+                    s["lipo_mv"] = sample.lipo_mv;
+                    s["temp_c"] = sample.temp_c;
 
-                    JsonObject bCh2 = sIna["ch2_bat"].to<JsonObject>();
-                    bCh2["voltage_v"] = serialized(String(sample.ch2_bat_v, 3));
-                    bCh2["current_ma"] = serialized(String(sample.ch2_bat_ma, 2));
-                    bCh2["power_mw"] = serialized(String(sample.ch2_bat_mw, 2));
+                    if (sample.has_ina) {
+                        JsonObject sIna = s["ina3221"].to<JsonObject>();
+                        JsonObject bCh1 = sIna["ch1_solar"].to<JsonObject>();
+                        bCh1["voltage_v"] = serialized(String(sample.ch1_solar_v, 3));
+                        bCh1["current_ma"] = serialized(String(sample.ch1_solar_ma, 2));
+                        bCh1["power_mw"] = serialized(String(sample.ch1_solar_mw, 2));
 
-                    JsonObject bCh3 = sIna["ch3_load"].to<JsonObject>();
-                    bCh3["voltage_v"] = serialized(String(sample.ch3_load_v, 3));
-                    bCh3["current_ma"] = serialized(String(sample.ch3_load_ma, 2));
-                    bCh3["power_mw"] = serialized(String(sample.ch3_load_mw, 2));
-                    bCh3["resistance_ohm"] = serialized(String(sample.ch3_load_res_ohm, 1));
+                        JsonObject bCh2 = sIna["ch2_bat"].to<JsonObject>();
+                        bCh2["voltage_v"] = serialized(String(sample.ch2_bat_v, 3));
+                        bCh2["current_ma"] = serialized(String(sample.ch2_bat_ma, 2));
+                        bCh2["power_mw"] = serialized(String(sample.ch2_bat_mw, 2));
+
+                        JsonObject bCh3 = sIna["ch3_load"].to<JsonObject>();
+                        bCh3["voltage_v"] = serialized(String(sample.ch3_load_v, 3));
+                        bCh3["current_ma"] = serialized(String(sample.ch3_load_ma, 2));
+                        bCh3["power_mw"] = serialized(String(sample.ch3_load_mw, 2));
+                        bCh3["resistance_ohm"] = serialized(String(sample.ch3_load_res_ohm, 1));
+                    }
                 }
             }
         }
@@ -350,17 +356,23 @@ public:
         String jsonPayload;
         serializeJson(doc, jsonPayload);
 
-        // Step 4: HTTP POST Transmission
+        // Step 4: HTTP POST Transmission (single coalesced write to avoid fragmented TLS records)
         uint32_t t_post_start = millis();
-        secClient.printf("POST %s HTTP/1.1\r\n", path.c_str());
-        secClient.printf("Host: %s\r\n", host.c_str());
-        secClient.printf("User-Agent: SolarESP32/%s\r\n", FIRMWARE_VERSION);
-        secClient.println("Connection: close");
-        secClient.println("Content-Type: application/json");
-        secClient.printf("Authorization: Bearer %s\r\n", deviceToken.c_str());
-        secClient.printf("Content-Length: %d\r\n\r\n", jsonPayload.length());
-        secClient.print(jsonPayload);
+        String fullReq;
+        fullReq.reserve(256 + jsonPayload.length());
+        fullReq += "POST " + path + " HTTP/1.1\r\n";
+        fullReq += "Host: " + host + "\r\n";
+        fullReq += "User-Agent: SolarESP32/" + String(FIRMWARE_VERSION) + "\r\n";
+        fullReq += "Connection: close\r\n";
+        fullReq += "Content-Type: application/json\r\n";
+        fullReq += "Authorization: Bearer " + deviceToken + "\r\n";
+        fullReq += "Content-Length: " + String(jsonPayload.length()) + "\r\n\r\n";
+        fullReq += jsonPayload;
+        size_t written = secClient.write((const uint8_t *)fullReq.c_str(), fullReq.length());
         uint32_t post_ms = millis() - t_post_start;
+        if (written == 0) {
+            Serial.println(F("[API] HTTP POST write failed (0 bytes sent)"));
+        }
 
         // Step 5: Server Execution & Response Latency
         uint32_t t_server_start = millis();
@@ -406,6 +418,15 @@ public:
 
         if (httpCode == 200 || httpCode == 201) {
             Serial.printf("[API] Telemetry accepted! Response: %s\n", respBody.c_str());
+            JsonDocument respDoc;
+            if (deserializeJson(respDoc, respBody) == DeserializationError::Ok) {
+                if (respDoc["epoch_s"].is<int64_t>() && respDoc["tz_offset_s"].is<int64_t>()) {
+                    int64_t epochS = respDoc["epoch_s"].as<int64_t>();
+                    int64_t tzOffsetS = respDoc["tz_offset_s"].as<int64_t>();
+                    rtc_time_offset_s = (epochS + tzOffsetS) - (int64_t)getRtcUptimeSeconds();
+                    rtc_time_synced = true;
+                }
+            }
             return true;
         } else {
             Serial.printf("[API] Telemetry upload error (%d): %s\n", httpCode, respBody.c_str());
