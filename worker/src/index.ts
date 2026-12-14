@@ -82,7 +82,7 @@ export default {
         const queryVer = url.searchParams.get("version");
         const isUpdate = path.includes("update") || url.searchParams.get("mode") === "update";
         const isCanary = (queryVer || extractedVer || path).includes("canary");
-        const versionStr = queryVer || extractedVer || (isCanary ? (env.CANARY_VERSION || "1.2.3-canary") : (env.STABLE_VERSION || "1.1.13"));
+        const versionStr = queryVer || extractedVer || (isCanary ? (env.CANARY_VERSION || "1.3.0") : (env.STABLE_VERSION || "1.3.0"));
 
         const builds = isUpdate
           ? [
@@ -93,6 +93,15 @@ export default {
                   { path: "firmware/partitions-esp32.bin", offset: 32768 },
                   { path: "firmware/boot_app0.bin", offset: 57344 },
                   { path: `firmware/firmware-esp32-v${versionStr}.bin`, offset: 65536 }
+                ]
+              },
+              {
+                chipFamily: "ESP32-S2",
+                parts: [
+                  { path: "firmware/bootloader-esp32s2.bin", offset: 4096 },
+                  { path: "firmware/partitions-esp32s2.bin", offset: 32768 },
+                  { path: "firmware/boot_app0.bin", offset: 57344 },
+                  { path: `firmware/firmware-esp32s2-v${versionStr}.bin`, offset: 65536 }
                 ]
               },
               {
@@ -127,6 +136,10 @@ export default {
               {
                 chipFamily: "ESP32",
                 parts: [{ path: `firmware/firmware-esp32-merged-v${versionStr}.bin`, offset: 0 }]
+              },
+              {
+                chipFamily: "ESP32-S2",
+                parts: [{ path: `firmware/firmware-esp32s2-merged-v${versionStr}.bin`, offset: 0 }]
               },
               {
                 chipFamily: "ESP32-S3",

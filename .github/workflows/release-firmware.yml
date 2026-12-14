@@ -71,7 +71,7 @@ jobs:
             local flash_size_arg="keep"
             if [ "$chip" = "esp32s3" ]; then
               flash_size_arg="16MB"
-            elif [ "$chip" = "esp32" ] || [ "$chip" = "esp32c6" ]; then
+            elif [ "$chip" = "esp32" ] || [ "$chip" = "esp32s2" ] || [ "$chip" = "esp32c6" ]; then
               flash_size_arg="4MB"
             fi
 
@@ -85,6 +85,7 @@ jobs:
           }
 
           build_target "esp32dev" "esp32" 0x10000 0x1000
+          build_target "lilygo-t-display-s2" "esp32s2" 0x10000 0x1000
           build_target "esp32s3" "esp32s3" 0x10000 0x0
           build_target "esp32c5" "esp32c6" 0x10000 0x0
 

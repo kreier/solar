@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-15
+
+### Added & Changed
+- **2-Minute Daytime Solar Collection (`06:00–18:00`)**:
+  - Mode 0 (Low Power) wakes from Deep Sleep every 2 minutes during `06:00–18:00` to record solar voltage/power into RTC memory (and full telemetry every 10 minutes), uploading hourly; sleeps 10 minutes overnight.
+  - Modes 1, 2, and 3 sample every 30 seconds, averaging 4 samples (2 minutes) for daytime solar telemetry and 20 samples (10 minutes) for full telemetry.
+  - Worker `/api/data` returns `epoch_s` and `tz_offset_s` for zero-overhead local clock sync; `db.ts` handles `solar_only` batch records while preserving `lipo_mv` and `temp_c` continuity.
+- **LilyGO T-Display ESP32-S2 v1.1 Support (`lilygo-t-display-s2`)**:
+  - Added ST7789 135×240 display, microSD/TF-card boot inspection, onboard `VBAT` divider (`GPIO 9`), capacitive touch (`GPIO 7` + test pins) & `BOOT` (`GPIO 0`) wakeup/page cycling, and Soft-AP setup info screen.
+  - Fixed ESP32-S2 TLS upload stalls (`WiFi.setSleep(false)` + single coalesced `secClient.write`) and URL-encoded `station_id` in OTA checks.
+- **Web Dashboard `v1.3.0`**:
+  - Added 24-hour min/max readouts to all 3 INA3221 channel boxes.
+  - Added `14 Days` option to Continuous Telemetry Timeline and Uplink Latency Distribution (2 hours/bar), with mid-day day-only labels on the 1-week latency chart and horizontal 10:00 AM labels on the 1-week timeline.
+  - Added **365-Day Telemetry Heatmap** (Solar Power / LiPo Battery / Temperature, Average / Maximum, auto-scaled min/max, "No data" / "Not yet" colors) and moved LiPo Battery Analytics below the timeline (expanded by default).
+  - Updated 2.4 GHz RF & BLE Monitor with `7D` / `14D` / `28D` range selector showing both Wi-Fi and BLE history together, auto-sized heatmap containers, and light-mode tooltip/theme fixes.
+  - Added `ESP32-S2` and `v1.3.0` to the Web Serial / Dual-OTA flasher.
+- **Documentation**: Added Operational Modes & Daily Power Consumption (`mAh/day`) table to `README.md`.
+
 ## [1.2.2-canary] - 2026-12-14
 
 ### Changed

@@ -1,0 +1,113 @@
+{
+  "name": "Solar Telemetry Fleet (v1.3.0 Update)",
+  "version": "1.3.0",
+  "funding_url": "https://github.com/kreier/solar",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/bootloader-esp32.bin",
+          "offset": 4096
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/partitions-esp32.bin",
+          "offset": 32768
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/firmware-esp32-v1.3.0.bin",
+          "offset": 65536
+        }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-S2",
+      "parts": [
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/bootloader-esp32s2.bin",
+          "offset": 4096
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/partitions-esp32s2.bin",
+          "offset": 32768
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/firmware-esp32s2-v1.3.0.bin",
+          "offset": 65536
+        }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/bootloader-esp32s3.bin",
+          "offset": 0
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/partitions-esp32s3.bin",
+          "offset": 32768
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/firmware-esp32s3-v1.3.0.bin",
+          "offset": 65536
+        }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-C6",
+      "parts": [
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/bootloader-esp32c5.bin",
+          "offset": 0
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/partitions-esp32c5.bin",
+          "offset": 32768
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/firmware-esp32c5-v1.3.0.bin",
+          "offset": 65536
+        }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-C5",
+      "parts": [
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/bootloader-esp32c5.bin",
+          "offset": 0
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/partitions-esp32c5.bin",
+          "offset": 32768
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "https://solar.kreier.workers.dev/firmware/firmware-esp32c5-v1.3.0.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}
