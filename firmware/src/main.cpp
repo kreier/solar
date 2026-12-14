@@ -12,7 +12,7 @@
 #include "monitor_manager.h"
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.2.0-canary"
+#define FIRMWARE_VERSION "1.2.1-canary"
 #endif
 
 #ifndef TARGET_BOARD

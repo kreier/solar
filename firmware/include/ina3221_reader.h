@@ -14,6 +14,9 @@
 #define INA3221_REG_CH3_BUS      0x06
 #define INA3221_REG_MANUF_ID     0xFE
 #define INA3221_REG_DIE_ID       0xFF
+#define INA3221_REG_MASK_ENABLE  0x0F
+
+#define INA3221_AVERAGING_CYCLES 10
 
 struct Ina3221Readings {
     bool present;
@@ -113,17 +116,48 @@ public:
 
         res.present = true;
 
-        // 1. Channel 1: Solar Panel
-        readChannel(INA3221_REG_CH1_BUS, INA3221_REG_CH1_SHUNT,
-                    res.ch1_solar_v, res.ch1_solar_ma, res.ch1_solar_mw);
+        float sumCh1V = 0.0f, sumCh1Ma = 0.0f, sumCh1Mw = 0.0f;
+        float sumCh2V = 0.0f, sumCh2Ma = 0.0f, sumCh2Mw = 0.0f;
+        float sumCh3V = 0.0f, sumCh3Ma = 0.0f, sumCh3Mw = 0.0f;
 
-        // 2. Channel 2: Battery / Aux Channel
-        readChannel(INA3221_REG_CH2_BUS, INA3221_REG_CH2_SHUNT,
-                    res.ch2_bat_v, res.ch2_bat_ma, res.ch2_bat_mw);
+        // Clear any stale Conversion Ready Flag (CVRF, bit 0) before starting
+        readRegister16(INA3221_REG_MASK_ENABLE);
 
-        // 3. Channel 3: Connected Load
-        readChannel(INA3221_REG_CH3_BUS, INA3221_REG_CH3_SHUNT,
-                    res.ch3_load_v, res.ch3_load_ma, res.ch3_load_mw);
+        for (int i = 0; i < INA3221_AVERAGING_CYCLES; i++) {
+            // Wait for the next 3-channel conversion cycle (~6.6 ms at 1.1 ms/channel)
+            unsigned long waitStart = millis();
+            while ((readRegister16(INA3221_REG_MASK_ENABLE) & 0x0001) == 0) {
+                if (millis() - waitStart >= 20) {
+                    break;
+                }
+                delay(1);
+            }
+
+            float v1 = 0.0f, ma1 = 0.0f, mw1 = 0.0f;
+            float v2 = 0.0f, ma2 = 0.0f, mw2 = 0.0f;
+            float v3 = 0.0f, ma3 = 0.0f, mw3 = 0.0f;
+
+            readChannel(INA3221_REG_CH1_BUS, INA3221_REG_CH1_SHUNT, v1, ma1, mw1);
+            readChannel(INA3221_REG_CH2_BUS, INA3221_REG_CH2_SHUNT, v2, ma2, mw2);
+            readChannel(INA3221_REG_CH3_BUS, INA3221_REG_CH3_SHUNT, v3, ma3, mw3);
+
+            sumCh1V += v1; sumCh1Ma += ma1; sumCh1Mw += mw1;
+            sumCh2V += v2; sumCh2Ma += ma2; sumCh2Mw += mw2;
+            sumCh3V += v3; sumCh3Ma += ma3; sumCh3Mw += mw3;
+        }
+
+        const float n = static_cast<float>(INA3221_AVERAGING_CYCLES);
+        res.ch1_solar_v  = sumCh1V / n;
+        res.ch1_solar_ma = sumCh1Ma / n;
+        res.ch1_solar_mw = sumCh1Mw / n;
+
+        res.ch2_bat_v  = sumCh2V / n;
+        res.ch2_bat_ma = sumCh2Ma / n;
+        res.ch2_bat_mw = sumCh2Mw / n;
+
+        res.ch3_load_v  = sumCh3V / n;
+        res.ch3_load_ma = sumCh3Ma / n;
+        res.ch3_load_mw = sumCh3Mw / n;
 
         // Resistance R = V / |I| (Ohms)
         if (fabsf(res.ch3_load_ma) > 0.5f) {

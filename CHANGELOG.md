@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1-canary] - 2026-12-14
+
+### Changed
+- **10-Cycle Averaging for INA3221 Current & Power Measurements (`v1.2.1-canary`)**:
+  - Updated `Ina3221Reader::read()` in `firmware/include/ina3221_reader.h` to wait for the INA3221 Conversion Ready Flag (`CVRF`, bit 0 of register `0x0F`) across `10` consecutive 3-channel conversion cycles (~6.6 ms each) and average bus voltage, shunt current, and power across all 10 cycles.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added & Changed
