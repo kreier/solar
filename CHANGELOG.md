@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2-canary] - 2026-12-14
+
+### Changed
+- **50.65-Second Continuous INA3221 Hardware Averaging (`v1.2.2-canary`)**:
+  - Configured INA3221 register `0x00` to `0x7FFF` (`AVG=1024`, `VBUSCT=8.244 ms`, `VSHCT=8.244 ms`, continuous shunt & bus on CH1–CH3) in `firmware/include/ina3221_reader.h`.
+  - Removed the blocking 10-cycle software polling loop in `Ina3221Reader::read()`, so the INA3221 autonomously averages over a ~50.65-second window while the ESP32 sleeps between 60-second Light Sleep samples in modes 1, 2, and 3.
+
 ## [1.2.1-canary] - 2026-12-14
 
 ### Changed
