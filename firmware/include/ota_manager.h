@@ -35,79 +35,93 @@ public:
 
         Serial.printf("[OTA] Checking update at: %s\n", checkEndpoint.c_str());
 
-        WiFiClientSecure client;
-        client.setInsecure();
+        String payload;
+        int httpCode = 0;
+        {
+            WiFiClientSecure client;
+            client.setInsecure();
 
-        HTTPClient http;
-        http.setTimeout(10000);
+            HTTPClient http;
+            http.setTimeout(10000);
 
-        if (!http.begin(client, checkEndpoint)) {
-            Serial.println(F("[OTA] Failed to begin OTA check request"));
-            return false;
-        }
-
-        int httpCode = http.GET();
-        if (httpCode == 200) {
-            String payload = http.getString();
-            http.end();
-
-            JsonDocument doc;
-            DeserializationError err = deserializeJson(doc, payload);
-            if (err) {
-                Serial.printf("[OTA] JSON parse error: %s\n", err.c_str());
+            if (!http.begin(client, checkEndpoint)) {
+                Serial.println(F("[OTA] Failed to begin OTA check request"));
                 return false;
             }
 
-            // Sync dynamic configuration from server
-            bool configChanged = false;
-            if (doc["power_mode"].is<uint8_t>()) {
-                uint8_t serverMode = doc["power_mode"].as<uint8_t>();
-                if (serverMode != config.power_mode) {
-                    Serial.printf("[OTA] Server updated power_mode: %u -> %u\n", config.power_mode, serverMode);
-                    config.power_mode = serverMode;
-                    configChanged = true;
-                }
+            httpCode = http.GET();
+            if (httpCode == 200) {
+                payload = http.getString();
             }
-            if (doc["enable_lipo"].is<int>()) {
-                bool serverLipo = (doc["enable_lipo"].as<int>() == 1);
-                if (serverLipo != config.enable_lipo) {
-                    Serial.printf("[OTA] Server updated enable_lipo: %d -> %d\n", config.enable_lipo, serverLipo);
-                    config.enable_lipo = serverLipo;
-                    configChanged = true;
-                }
-            }
-            if (doc["static_load_ohm"].is<float>() || doc["load_ohm"].is<float>()) {
-                float serverLoad = doc["static_load_ohm"].is<float>() ? doc["static_load_ohm"].as<float>() : doc["load_ohm"].as<float>();
-                if (serverLoad > 0.0f && abs(serverLoad - config.static_load_ohm) > 0.01f) {
-                    Serial.printf("[OTA] Server updated static_load_ohm: %.1f -> %.1f\n", config.static_load_ohm, serverLoad);
-                    config.static_load_ohm = serverLoad;
-                    configChanged = true;
-                }
-            }
-            if (configChanged) {
-                configMgr.saveConfig(config);
-            }
+            http.end();
+            client.stop();
+        } // Free check TLS context before parsing/downloading
 
-            bool updateAvailable = doc["update_available"] | false;
-            const char *targetVersion = doc["target_version"] | "";
-            const char *binUrl = doc["url"] | "";
-
-            if (updateAvailable && strlen(binUrl) > 0) {
-                if (compareSemVer(String(targetVersion), currentVersion) <= 0) {
-                    Serial.printf("[OTA] Ignoring equal or older version offer (%s <= %s)\n",
-                                  targetVersion, currentVersion.c_str());
+        if (httpCode == 200) {
+            String targetBinUrl;
+            {
+                JsonDocument doc;
+                DeserializationError err = deserializeJson(doc, payload);
+                payload = String();
+                if (err) {
+                    Serial.printf("[OTA] JSON parse error: %s\n", err.c_str());
                     return false;
                 }
 
-                Serial.printf("[OTA] New firmware detected! Version: %s, URL: %s\n",
-                              targetVersion, binUrl);
-                return performUpdate(binUrl);
-            } else {
-                Serial.printf("[OTA] Firmware is up to date (%s)\n", currentVersion.c_str());
+                // Sync dynamic configuration from server
+                bool configChanged = false;
+                if (doc["power_mode"].is<uint8_t>()) {
+                    uint8_t serverMode = doc["power_mode"].as<uint8_t>();
+                    if (serverMode != config.power_mode) {
+                        Serial.printf("[OTA] Server updated power_mode: %u -> %u\n", config.power_mode, serverMode);
+                        config.power_mode = serverMode;
+                        configChanged = true;
+                    }
+                }
+                if (doc["enable_lipo"].is<int>()) {
+                    bool serverLipo = (doc["enable_lipo"].as<int>() == 1);
+                    if (serverLipo != config.enable_lipo) {
+                        Serial.printf("[OTA] Server updated enable_lipo: %d -> %d\n", config.enable_lipo, serverLipo);
+                        config.enable_lipo = serverLipo;
+                        configChanged = true;
+                    }
+                }
+                if (doc["static_load_ohm"].is<float>() || doc["load_ohm"].is<float>()) {
+                    float serverLoad = doc["static_load_ohm"].is<float>() ? doc["static_load_ohm"].as<float>() : doc["load_ohm"].as<float>();
+                    if (serverLoad > 0.0f && abs(serverLoad - config.static_load_ohm) > 0.01f) {
+                        Serial.printf("[OTA] Server updated static_load_ohm: %.1f -> %.1f\n", config.static_load_ohm, serverLoad);
+                        config.static_load_ohm = serverLoad;
+                        configChanged = true;
+                    }
+                }
+                if (configChanged) {
+                    configMgr.saveConfig(config);
+                }
+
+                bool updateAvailable = doc["update_available"] | false;
+                const char *targetVersion = doc["target_version"] | "";
+                const char *binUrl = doc["url"] | "";
+
+                if (updateAvailable && strlen(binUrl) > 0) {
+                    if (compareSemVer(String(targetVersion), currentVersion) <= 0) {
+                        Serial.printf("[OTA] Ignoring equal or older version offer (%s <= %s)\n",
+                                      targetVersion, currentVersion.c_str());
+                        return false;
+                    }
+
+                    Serial.printf("[OTA] New firmware detected! Version: %s, URL: %s\n",
+                                  targetVersion, binUrl);
+                    targetBinUrl = String(binUrl);
+                } else {
+                    Serial.printf("[OTA] Firmware is up to date (%s)\n", currentVersion.c_str());
+                }
+            } // Free JsonDocument before opening OTA download TLS context
+
+            if (targetBinUrl.length() > 0) {
+                return performUpdate(targetBinUrl);
             }
         } else {
             Serial.printf("[OTA] Check response HTTP %d\n", httpCode);
-            http.end();
         }
 
         return false;

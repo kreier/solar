@@ -420,6 +420,51 @@ void clearRtcSamples() {
     rtc_sample_count = 0;
 }
 
+void waitLightSleepOrMonitor(uint32_t seconds) {
+    if (config.power_mode == 3) {
+        Serial.printf("[Power] Monitor: Keeping USB/Serial active for %u seconds...\n", (unsigned)seconds);
+        unsigned long startMs = millis();
+        unsigned long durationMs = (unsigned long)seconds * 1000UL;
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+        bool prevTouch = s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds);
+#endif
+        while (millis() - startMs < durationMs) {
+            checkSerialConfiguration();
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+            bool touched = s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds);
+            if (touched && !prevTouch) {
+                rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
+                s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+            }
+            prevTouch = touched;
+#endif
+            delay(50);
+        }
+        return;
+    }
+
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+    if (config.power_mode <= 1) {
+        s2Mgr.setBacklight(false);
+    }
+    s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+#endif
+    SleepManager::enterLightSleep(seconds);
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+    {
+        esp_sleep_wakeup_cause_t lc = esp_sleep_get_wakeup_cause();
+        if (lc == ESP_SLEEP_WAKEUP_TOUCHPAD || lc == ESP_SLEEP_WAKEUP_GPIO) {
+            if (config.power_mode == 1) {
+                handleS2TouchWakeScreen();
+            } else {
+                rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
+                s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+            }
+        }
+    }
+#endif
+}
+
 void runCycle() {
     timer.startCycle();
 
@@ -452,12 +497,12 @@ void runCycle() {
         config.cal_temp_factor, config.cal_solar_factor, config.cal_lipo_factor
     );
 
-    // Read INA3221 if enabled
+    // Read INA3221 if enabled (CH1 is Solar Panel by default when present)
     Ina3221Readings inaData;
     memset(&inaData, 0, sizeof(inaData));
     if (config.has_ina3221) {
         inaData = ina.read();
-        if (inaData.present && config.enable_solar) {
+        if (inaData.present) {
             readings.solar_v = inaData.ch1_solar_v;
             readings.solar_mv = static_cast<int>(inaData.ch1_solar_v * 1000.0f);
         }
@@ -491,9 +536,12 @@ void runCycle() {
     if (isVerbose) {
         Serial.printf("[Sensors] Local Temp:  %.1f °C (%d mV) [%s]\n",
                       readings.temp_c, readings.temp_mv, config.temp_source == 1 ? "Internal Sensor" : "External Pin");
-        if (config.enable_solar) {
-            Serial.printf("[Sensors] Solar Panel: %.2f V (%d mV) [%s]\n",
-                          readings.solar_v, readings.solar_mv, (config.has_ina3221 && inaData.present) ? "INA3221 CH1" : "ADC Pin");
+        if (config.has_ina3221 && inaData.present) {
+            Serial.printf("[Sensors] Solar Panel: %.2f V (%d mV) [INA3221 CH1]\n",
+                          readings.solar_v, readings.solar_mv);
+        } else if (config.enable_solar) {
+            Serial.printf("[Sensors] Solar Panel: %.2f V (%d mV) [ADC Pin]\n",
+                          readings.solar_v, readings.solar_mv);
         } else {
             Serial.println(F("[Sensors] Solar Panel: Disabled in configuration"));
         }
@@ -504,12 +552,25 @@ void runCycle() {
             Serial.println(F("[Sensors] LiPo Battery:Disabled in configuration"));
         }
         if (inaData.present) {
-            Serial.printf("[INA3221] CH1 Solar:   %.3f V, %.1f mA, %.1f mW\n",
+            Serial.printf("[INA3221] CH1 Solar:   %.3f V, %.2f mA, %.2f mW\n",
                           inaData.ch1_solar_v, inaData.ch1_solar_ma, inaData.ch1_solar_mw);
-            Serial.printf("[INA3221] CH2 Battery: %.3f V, %.1f mA, %.1f mW\n",
+            Serial.printf("[INA3221] CH2 Battery: %.3f V, %.2f mA, %.2f mW\n",
                           inaData.ch2_bat_v, inaData.ch2_bat_ma, inaData.ch2_bat_mw);
-            Serial.printf("[INA3221] CH3 Load:    %.3f V, %.1f mA, %.1f mW (Res: %.1f Ohm)\n",
+            Serial.printf("[INA3221] CH3 Load:    %.3f V, %.2f mA, %.2f mW (Res: %.1f Ohm)\n",
                           inaData.ch3_load_v, inaData.ch3_load_ma, inaData.ch3_load_mw, inaData.ch3_load_res_ohm);
+        } else if (config.has_ina3221) {
+            Serial.println(F("[INA3221] Enabled in config, but no reading (not detected on I2C)"));
+        }
+        if (config.power_mode == 3) {
+            Serial.printf("[Diag] Raw ADC: Temp=%d (%dmV), Solar=%d (%dmV), LiPo=%d (%dmV)\n",
+                          readings.raw_pin_temp, readings.pin_temp_mv,
+                          readings.raw_pin_solar, readings.pin_solar_mv,
+                          readings.raw_pin_lipo, readings.pin_lipo_mv);
+            Serial.printf("[Diag] Heap: free=%lu B (min=%lu B), RTC buf=%u/%d, TimeSync=%s (hr=%d), Uptime=%llu s\n",
+                          (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(),
+                          rtc_sample_count, MAX_RTC_SAMPLES,
+                          rtc_time_synced ? "YES" : "NO", getLocalHour(),
+                          (unsigned long long)getRtcUptimeSeconds());
         }
         Serial.printf("[Benchmark] Measure duration: %lu ms\n", (unsigned long)timer.getMeasureDuration());
     }
@@ -619,31 +680,13 @@ void runCycle() {
         // If fewer than 20 samples (10 minutes not reached) and not initial cycle after reset, return to Light Sleep
         if (active_sample_count < 20 && !isInitialCycle) {
             if (config.power_mode == 2 || config.power_mode == 3) {
-                Serial.printf("[Power] %s: Sample #%d/20 recorded (Temp: %.1fC, Sol: %dmV, Bat: %dmV, Pwr: %.1fmW). Sleeping 30s...\n",
+                Serial.printf("[Power] %s: Sample #%d/20 recorded (Temp: %.1fC, Sol: %dmV, Bat: %dmV, Pwr: %.1fmW). %s\n",
                               (config.power_mode == 3) ? "Monitor" : "Verbose",
-                              active_sample_count, readings.temp_c, readings.solar_mv, readings.lipo_mv, curPowerMw);
+                              active_sample_count, readings.temp_c, readings.solar_mv, readings.lipo_mv, curPowerMw,
+                              (config.power_mode == 3) ? "Waiting 30s (USB active)..." : "Sleeping 30s...");
             }
             timer.finalizeAndSaveForNextCycle();
-#ifdef BOARD_LILYGO_T_DISPLAY_S2
-            if (config.power_mode <= 1) {
-                s2Mgr.setBacklight(false);
-            }
-            s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
-#endif
-            SleepManager::enterLightSleep(30);
-#ifdef BOARD_LILYGO_T_DISPLAY_S2
-            {
-                esp_sleep_wakeup_cause_t lc = esp_sleep_get_wakeup_cause();
-                if (lc == ESP_SLEEP_WAKEUP_TOUCHPAD || lc == ESP_SLEEP_WAKEUP_GPIO) {
-                    if (config.power_mode == 1) {
-                        handleS2TouchWakeScreen();
-                    } else {
-                        rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
-                        s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
-                    }
-                }
-            }
-#endif
+            waitLightSleepOrMonitor(30);
             return;
         }
 
@@ -673,6 +716,12 @@ void runCycle() {
             inaData.ch3_load_ma = active_ch3_ma_sum / (float)active_sample_count;
             inaData.ch3_load_mw = active_ch3_mw_sum / (float)active_sample_count;
             inaData.ch3_load_res_ohm = active_ch3_res_sum / (float)active_sample_count;
+            if (config.power_mode == 3 && !isInitialCycle) {
+                Serial.printf("[INA3221 10m Avg] CH1 Solar: %.3f V, %.2f mA, %.2f mW | CH2 Bat: %.3f V, %.2f mA, %.2f mW | CH3 Load: %.3f V, %.2f mA, %.2f mW (%.1f Ohm)\n",
+                              inaData.ch1_solar_v, inaData.ch1_solar_ma, inaData.ch1_solar_mw,
+                              inaData.ch2_bat_v, inaData.ch2_bat_ma, inaData.ch2_bat_mw,
+                              inaData.ch3_load_v, inaData.ch3_load_ma, inaData.ch3_load_mw, inaData.ch3_load_res_ohm);
+            }
         }
 
         // Reset accumulators
@@ -766,33 +815,20 @@ void runCycle() {
 
     timer.finalizeAndSaveForNextCycle();
 
-    // 4. Enter Sleep
-#ifdef BOARD_LILYGO_T_DISPLAY_S2
-    if (config.power_mode <= 1) {
-        s2Mgr.setBacklight(false);
-    }
-    s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
-#endif
+    // 4. Enter Sleep (or active wait in Mode 3 Monitor)
     if (config.power_mode == 0) {
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+        s2Mgr.setBacklight(false);
+        s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+#endif
         uint32_t sleepSec = isDaytimeSolarWindow() ? 120 : 600;
         Serial.printf("[Power] Entering DEEP SLEEP for %u seconds...\n", (unsigned)sleepSec);
         SleepManager::enterDeepSleep(sleepSec);
     } else {
-        Serial.println(F("[Power] Entering LIGHT SLEEP for 30 seconds..."));
-        SleepManager::enterLightSleep(30);
-#ifdef BOARD_LILYGO_T_DISPLAY_S2
-        {
-            esp_sleep_wakeup_cause_t lc = esp_sleep_get_wakeup_cause();
-            if (lc == ESP_SLEEP_WAKEUP_TOUCHPAD || lc == ESP_SLEEP_WAKEUP_GPIO) {
-                if (config.power_mode == 1) {
-                    handleS2TouchWakeScreen();
-                } else {
-                    rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
-                    s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
-                }
-            }
+        if (config.power_mode != 3) {
+            Serial.println(F("[Power] Entering LIGHT SLEEP for 30 seconds..."));
         }
-#endif
+        waitLightSleepOrMonitor(30);
     }
 }
 

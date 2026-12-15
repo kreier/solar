@@ -356,27 +356,50 @@ public:
         String jsonPayload;
         serializeJson(doc, jsonPayload);
 
-        // Step 4: HTTP POST Transmission (single coalesced write to avoid fragmented TLS records)
+        // Step 4: HTTP POST Transmission (header write + <=512B body chunks to stay under 1460B TCP MSS and save heap)
         uint32_t t_post_start = millis();
-        String fullReq;
-        fullReq.reserve(256 + jsonPayload.length());
-        fullReq += "POST " + path + " HTTP/1.1\r\n";
-        fullReq += "Host: " + host + "\r\n";
-        fullReq += "User-Agent: SolarESP32/" + String(FIRMWARE_VERSION) + "\r\n";
-        fullReq += "Connection: close\r\n";
-        fullReq += "Content-Type: application/json\r\n";
-        fullReq += "Authorization: Bearer " + deviceToken + "\r\n";
-        fullReq += "Content-Length: " + String(jsonPayload.length()) + "\r\n\r\n";
-        fullReq += jsonPayload;
-        size_t written = secClient.write((const uint8_t *)fullReq.c_str(), fullReq.length());
+        String headers;
+        headers.reserve(256);
+        headers += "POST " + path + " HTTP/1.1\r\n";
+        headers += "Host: " + host + "\r\n";
+        headers += "User-Agent: SolarESP32/" + String(FIRMWARE_VERSION) + "\r\n";
+        headers += "Connection: close\r\n";
+        headers += "Content-Type: application/json\r\n";
+        headers += "Authorization: Bearer " + deviceToken + "\r\n";
+        headers += "Content-Length: " + String(jsonPayload.length()) + "\r\n\r\n";
+
+        auto writeAll = [&](const uint8_t *buf, size_t len) -> size_t {
+            size_t sent = 0;
+            while (sent < len && secClient.connected()) {
+                size_t chunk = len - sent;
+                if (chunk > 512) chunk = 512;
+                size_t n = secClient.write(buf + sent, chunk);
+                if (n == 0) break;
+                sent += n;
+                if (sent < len) delay(2);
+            }
+            return sent;
+        };
+
+        size_t hdrWritten = writeAll((const uint8_t *)headers.c_str(), headers.length());
+        size_t bodyWritten = 0;
+        if (hdrWritten == headers.length()) {
+            bodyWritten = writeAll((const uint8_t *)jsonPayload.c_str(), jsonPayload.length());
+        }
+        secClient.flush();
+        size_t totalLen = headers.length() + jsonPayload.length();
+        size_t totalWritten = hdrWritten + bodyWritten;
         uint32_t post_ms = millis() - t_post_start;
-        if (written == 0) {
-            Serial.println(F("[API] HTTP POST write failed (0 bytes sent)"));
+        if (totalWritten < totalLen) {
+            char errBuf[100] = {0};
+            secClient.lastError(errBuf, sizeof(errBuf));
+            Serial.printf("[API] HTTP POST incomplete write (%zu/%zu bytes, freeHeap=%lu): %s\n",
+                          totalWritten, totalLen, (unsigned long)ESP.getFreeHeap(), errBuf);
         }
 
-        // Step 5: Server Execution & Response Latency
+        // Step 5: Server Execution & Response Latency (8s max wait; exits immediately on first byte)
         uint32_t t_server_start = millis();
-        while (secClient.connected() && !secClient.available() && (millis() - t_server_start < 4000)) {
+        while (secClient.connected() && !secClient.available() && (millis() - t_server_start < 8000)) {
             delay(5);
         }
         uint32_t server_ms = millis() - t_server_start;
