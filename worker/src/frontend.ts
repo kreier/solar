@@ -1199,10 +1199,10 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
           <div>
             <label style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Operational Mode (Synchronized via OTA check)</label>
             <select id="settings-power-mode" style="width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.8rem; color: var(--text);">
-              <option value="0">1. Low Power (Deep Sleep, 10m RTC sample, 1h Wi-Fi burst upload, 24h OTA)</option>
-              <option value="1">2. Active (Light Sleep, 1m sample, 10m avg upload, 1h OTA)</option>
-              <option value="2">3. Verbose (Active + 1m serial diagnostics)</option>
-              <option value="3">4. Monitor (Active + 2.4GHz RF &amp; BLE occupancy scan)</option>
+              <option value="0">0. Low Power (Deep Sleep, 10m RTC sample, 1h Wi-Fi burst upload, 24h OTA)</option>
+              <option value="1">1. Active (Light Sleep, 1m sample, 10m avg upload, 1h OTA)</option>
+              <option value="2">2. Verbose (Active + 1m serial diagnostics)</option>
+              <option value="3">3. Monitor (Active + 2.4GHz RF &amp; BLE occupancy scan)</option>
             </select>
           </div>
 
