@@ -493,7 +493,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="title-area">
         <h1>
           <span>☀️</span> Solar Telemetry Fleet
-          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.3.0</span>
+          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.3.1</span>
         </h1>
         <div class="subtitle" id="station-subtitle">Connecting to Cloudflare D1 Edge Ingestion...</div>
       </div>
@@ -816,9 +816,9 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <p>ESP32 Solar Telemetry Fleet &bull; Minimal SPIFFS &bull; Dual OTA &bull; Cloudflare Edge &amp; D1 Database</p>
       <p>
         <a href="https://github.com/kreier/solar" target="_blank">kreier/solar on GitHub</a> &bull;
-        <span>Website v1.3.0</span> &bull;
-        <span>Firmware v<span id="fw-version">1.3.0</span> (Stable)</span> &bull;
-        <span class="badge badge-green" style="padding:0.1rem 0.4rem;">v1.3.0</span> &bull;
+        <span>Website v1.3.1</span> &bull;
+        <span>Firmware v<span id="fw-version">1.3.1</span> (Stable)</span> &bull;
+        <span class="badge badge-green" style="padding:0.1rem 0.4rem;">v1.3.1</span> &bull;
         <a href="javascript:void(0)" onclick="openFlashModal()">Web Firmware Flasher</a>
       </p>
     </footer>
@@ -830,7 +830,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="modal-header">
         <div class="modal-title">
           <span>⚡ Web Firmware Installer</span>
-          <span class="badge badge-green" id="modal-ver-badge">v1.3.0 Stable</span>
+          <span class="badge badge-green" id="modal-ver-badge">v1.3.1 Stable</span>
         </div>
         <button class="modal-close-btn" onclick="closeFlashModal()" title="Close dialog">✕</button>
       </div>
@@ -942,7 +942,8 @@ export function renderDashboardHtml(workerUrl?: string): string {
               <div>
                 <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Firmware Version:</label>
                 <select id="otaFwSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:var(--bg-inset);color:var(--text);border:1px solid var(--border);border-radius:6px;">
-                  <option value="1.3.0" selected>v1.3.0 Stable (Latest: 2-min Daytime Solar, ESP32-S2, 365d Heatmap)</option>
+                  <option value="1.3.1" selected>v1.3.1 Stable (Latest: Chunked TLS POST, S2 Mode 3 &amp; INA3221 CH1 Fix)</option>
+                <option value="1.3.0">v1.3.0 Stable (2-min Daytime Solar, ESP32-S2, 365d Heatmap)</option>
                   <option value="1.2.3-canary">v1.2.3 Canary (2-min Daytime Solar &amp; 14d/28d UI)</option>
                   <option value="1.2.2-canary">v1.2.2 Canary (50.6s INA3221 Hardware Averaging)</option>
                   <option value="1.2.1-canary">v1.2.1 Canary (10-Cycle INA3221 Averaging)</option>
@@ -1017,7 +1018,8 @@ export function renderDashboardHtml(workerUrl?: string): string {
             <div>
               <label style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:0.3rem;color:var(--text-muted);">Firmware Release Channel:</label>
               <select id="flasherVerSelect" style="width:100%;" onchange="updateFlasherManifest()">
-                <option value="1.3.0" selected>v1.3.0 Stable (Latest: 2-min Daytime Solar, ESP32-S2, 365d Heatmap)</option>
+                <option value="1.3.1" selected>v1.3.1 Stable (Latest: Chunked TLS POST, S2 Mode 3 &amp; INA3221 CH1 Fix)</option>
+                <option value="1.3.0">v1.3.0 Stable (2-min Daytime Solar, ESP32-S2, 365d Heatmap)</option>
                 <option value="1.2.3-canary">v1.2.3 Canary (2-min Daytime Solar &amp; 14d/28d UI)</option>
                 <option value="1.2.1-canary">v1.2.1 Canary (10-Cycle INA3221 Averaging)</option>
                 <option value="1.2.0-canary">v1.2.0 Canary (Bidirectional INA3221 Current, CH2/CH3 Curves)</option>
@@ -3216,21 +3218,26 @@ let currentFlashMode = "clean";
         return d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
       });
 
-      // For 1-week view, pick the single point closest to 10:00 AM on each day so labels stay horizontal
+      // For 1-week, 14-day, and 1-month views, pick one point per day (10:00 AM for week, 11:59 AM day-only for 14d/month) so labels stay horizontal
       const weekTickLabels = new Array(records.length).fill(null);
-      if (range === "week" && records.length > 0) {
+      if ((range === "week" || range === "14d" || range === "month") && records.length > 0) {
         const bestPerDay = {};
+        const isDayOnly = (range === "14d" || range === "month");
+        const targetHour = isDayOnly ? 11 : 10;
+        const targetMin = isDayOnly ? 59 : 0;
+        const maxDiffMs = isDayOnly ? (6 * 3600 * 1000) : (3 * 3600 * 1000);
         records.forEach((r, idx) => {
           const d = new Date(r.timestamp);
           const dayKey = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
-          const target = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 10, 0, 0, 0).getTime();
+          const target = new Date(d.getFullYear(), d.getMonth(), d.getDate(), targetHour, targetMin, 0, 0).getTime();
           const diff = Math.abs(d.getTime() - target);
           if (!bestPerDay[dayKey] || diff < bestPerDay[dayKey].diff) {
-            bestPerDay[dayKey] = { idx, diff, label: d.toLocaleDateString([], { month: "short", day: "numeric" }) + " 10:00" };
+            const dateOnly = d.toLocaleDateString([], { month: "short", day: "numeric" });
+            bestPerDay[dayKey] = { idx, diff, label: isDayOnly ? dateOnly : (dateOnly + " 10:00") };
           }
         });
         Object.values(bestPerDay).forEach(entry => {
-          if (entry.diff <= 3 * 3600 * 1000) weekTickLabels[entry.idx] = entry.label;
+          if (entry.diff <= maxDiffMs) weekTickLabels[entry.idx] = entry.label;
         });
       }
 
@@ -3331,8 +3338,8 @@ let currentFlashMode = "clean";
           scales: {
             x: {
               grid: { color: cssVar("--grid") },
-              ticks: range === "week" ? {
-                autoSkip: false,
+              ticks: (range === "week" || range === "14d" || range === "month") ? {
+                autoSkip: range === "month",
                 maxRotation: 0,
                 minRotation: 0,
                 color: cssVar("--text-muted"),
@@ -3566,7 +3573,7 @@ let currentFlashMode = "clean";
 
           const dateStr = slotStart.toLocaleDateString([], { month: "short", day: "numeric" });
           const timeStr = slotStart.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-          labels.push(\`\${dateStr} \${timeStr}\`);
+          labels.push(slotStart.getHours() === 12 ? dateStr : \`\${dateStr} \${timeStr}\`);
 
           const slotRecs = timed.filter(r => {
             const t = new Date(r.timestamp).getTime();
@@ -3761,14 +3768,16 @@ let currentFlashMode = "clean";
             x: {
               stacked: true,
               grid: { color: cssVar("--grid") },
-              ticks: range === "week" ? {
+              ticks: (range === "week" || range === "14d") ? {
                 autoSkip: false,
                 maxRotation: 0,
                 minRotation: 0,
                 color: cssVar("--text-muted"),
                 callback: (val, idx) => (labels[idx] && !labels[idx].includes(":")) ? labels[idx] : null
               } : {
-                maxTicksLimit: range === "month" ? 15 : (range === "14d" ? 14 : 12),
+                maxTicksLimit: range === "month" ? 15 : 12,
+                maxRotation: range === "month" ? 0 : 45,
+                minRotation: 0,
                 color: cssVar("--text-muted")
               }
             },

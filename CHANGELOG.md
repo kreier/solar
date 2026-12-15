@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-15
+
+### Fixed & Changed
+- **Firmware `v1.3.1` (All Variants)**:
+  - Fixed multi-packet HTTPS POST timeouts (`HTTP 0`) on ESP32-S2 by sending HTTP headers followed by `<= 512`-byte body chunks with `flush()`, removing duplicate `fullReq` heap allocation, and extending response wait timeout to `8000 ms` (normal `HTTP 200` uploads still exit immediately).
+  - Fixed `OtaManager::checkForUpdate()` to free its `WiFiClientSecure` and `JsonDocument` before `performUpdate()` opens the download TLS connection, preventing `-1 connection refused` on no-PSRAM ESP32-S2.
+  - Kept Mode 3 (`Monitor`) awake with USB CDC / Serial active (`waitLightSleepOrMonitor(30)`) instead of entering light sleep, and added verbose INA3221 CH1–CH3, raw ADC, heap, RTC buffer, and time-sync diagnostics.
+  - Populated `readings.solar_v` / `readings.solar_mv` from INA3221 CH1 whenever INA3221 is present, even when the Solar ADC pin is deselected.
+- **Web Dashboard `v1.3.1`**:
+  - Updated Continuous Telemetry Timeline (`14 Days` and `1 Month`) to show horizontal day-only labels centered near `11:59 AM` instead of tilted timestamps.
+  - Updated Uplink Latency Distribution (`14 Days`) to show horizontal day-only labels at `12:00` instead of tilted date+time labels.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added & Changed
