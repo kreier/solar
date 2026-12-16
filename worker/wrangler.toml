@@ -5,8 +5,8 @@ account_id = "545c9b44c3df46e24d2ae837aebfa7b6"
 workers_dev = true
 
 [vars]
-STABLE_VERSION = "1.3.2"
-CANARY_VERSION = "1.3.2"
+STABLE_VERSION = "1.3.3"
+CANARY_VERSION = "1.3.3"
 WORKER_URL = "https://solar.kreier.workers.dev"
 
 # Cloudflare D1 Database Binding

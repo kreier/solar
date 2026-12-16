@@ -8,8 +8,10 @@
 #define RESET_NVS_NAMESPACE  "solar_rst"
 #define RESET_NVS_KEY        "rst_log"
 #define SURVIVAL_NVS_KEY     "surv_log"
+#define ENERGY_NVS_KEY       "eng24h"
 #define MAX_RESET_HISTORY    16
 #define MAX_SURVIVAL_SAMPLES 48
+#define ENERGY_24H_SLOTS     144
 
 extern RTC_DATA_ATTR int64_t rtc_tz_offset_s;
 
@@ -53,10 +55,50 @@ struct SurvivalLogState {
     SurvivalSample samples[MAX_SURVIVAL_SAMPLES];
 };
 
+struct Energy24hState {
+    uint32_t magic;
+    uint8_t head;
+    uint8_t reserved[3];
+    uint16_t slots_tenth_mwh[ENERGY_24H_SLOTS]; // 144 x 10-min slots in 0.1 mWh units (max 6553.5 mWh/slot)
+};
+
 class ResetLogger {
 public:
     static const uint32_t MAGIC = 0x52535432;      // "RST2"
     static const uint32_t SURV_MAGIC = 0x53555231; // "SUR1"
+    static const uint32_t ENG_MAGIC = 0x454E4731;  // "ENG1"
+
+    static bool loadEnergy24h(Energy24hState &eng) {
+        Preferences prefs;
+        if (!prefs.begin(RESET_NVS_NAMESPACE, true)) {
+            memset(&eng, 0, sizeof(eng));
+            eng.magic = ENG_MAGIC;
+            return false;
+        }
+        size_t len = prefs.getBytesLength(ENERGY_NVS_KEY);
+        if (len != sizeof(Energy24hState)) {
+            prefs.end();
+            memset(&eng, 0, sizeof(eng));
+            eng.magic = ENG_MAGIC;
+            return false;
+        }
+        prefs.getBytes(ENERGY_NVS_KEY, &eng, sizeof(Energy24hState));
+        prefs.end();
+        if (eng.magic != ENG_MAGIC) {
+            memset(&eng, 0, sizeof(eng));
+            eng.magic = ENG_MAGIC;
+            return false;
+        }
+        return true;
+    }
+
+    static void saveEnergy24h(const Energy24hState &eng) {
+        Preferences prefs;
+        if (prefs.begin(RESET_NVS_NAMESPACE, false)) {
+            prefs.putBytes(ENERGY_NVS_KEY, &eng, sizeof(Energy24hState));
+            prefs.end();
+        }
+    }
 
     static const char* reasonToString(esp_reset_reason_t r) {
         switch (r) {

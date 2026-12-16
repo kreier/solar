@@ -16,7 +16,7 @@
 #endif
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.3.2"
+#define FIRMWARE_VERSION "1.3.3"
 #endif
 
 #ifndef TARGET_BOARD
@@ -95,25 +95,38 @@ esp_reset_reason_t g_bootResetReason = ESP_RST_UNKNOWN;
 
 #ifdef BOARD_LILYGO_T_DISPLAY_S2
 S2DisplaySdManager s2Mgr;
+Energy24hState g_energy24h;
 RTC_DATA_ATTR uint8_t rtc_s2_page = 0;
 RTC_DATA_ATTR uint32_t rtc_s2_touch_threshold = 0;
 RTC_DATA_ATTR uint32_t rtc_s2_touch_thresholds[5] = {0};
-RTC_DATA_ATTR float rtc_energy_slots[144] = {0}; // 144 x 10-min slots = 24h energy (mWh)
-RTC_DATA_ATTR uint8_t rtc_energy_head = 0;
 RTC_DATA_ATTR float rtc_last_solar_v = 0.0f;
 RTC_DATA_ATTR float rtc_last_power_mw = 0.0f;
 RTC_DATA_ATTR float rtc_last_lipo_v = 0.0f;
 
-static inline float getEnergy24hMwh() {
-    float sum = 0.0f;
-    for (int i = 0; i < 144; i++) sum += rtc_energy_slots[i];
-    return sum;
+static inline bool isS2UsbPowered() {
+    // On LilyGO T-Display S2, USBCDC::operator bool() stays true after unplugging USB (no VBUS-sense ISR).
+    // Onboard VBAT divider reliably reads ~4.75-4.86V on USB vs <=4.25V on 1S LiPo battery.
+    if (config.enable_lipo && rtc_last_lipo_v > 0.1f) {
+        return (rtc_last_lipo_v > 4.30f);
+    }
+    return (bool)Serial;
 }
 
-static inline void recordEnergySlot(float powerMw, uint32_t durationSec) {
+static inline float getEnergy24hMwh() {
+    uint32_t sumTenth = 0;
+    for (int i = 0; i < ENERGY_24H_SLOTS; i++) sumTenth += g_energy24h.slots_tenth_mwh[i];
+    return sumTenth / 10.0f;
+}
+
+static inline void recordEnergySlot(float powerMw, uint32_t durationSec, bool persistToNvs = true) {
     float mwh = powerMw * ((float)durationSec / 3600.0f);
-    rtc_energy_slots[rtc_energy_head] = mwh;
-    rtc_energy_head = (rtc_energy_head + 1) % 144;
+    uint32_t tenth = (uint32_t)(mwh * 10.0f + 0.5f);
+    if (tenth > 65535) tenth = 65535;
+    g_energy24h.slots_tenth_mwh[g_energy24h.head] = (uint16_t)tenth;
+    g_energy24h.head = (g_energy24h.head + 1) % ENERGY_24H_SLOTS;
+    if (persistToNvs) {
+        ResetLogger::saveEnergy24h(g_energy24h);
+    }
 }
 
 static void handleS2TouchWakeScreen() {
@@ -122,14 +135,16 @@ static void handleS2TouchWakeScreen() {
     s2Mgr.printPageToSerial(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
 
     unsigned long lastInteractionMs = millis();
+    unsigned long lastPressMs = millis();
     bool prevTouch = true; // Finger/button may still be active at wake
     while (millis() - lastInteractionMs < 10000) {
         bool touched = s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds);
-        if (touched && !prevTouch) {
+        if (touched && !prevTouch && (millis() - lastPressMs >= 300)) {
             rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
             s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
             s2Mgr.printPageToSerial(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
             lastInteractionMs = millis();
+            lastPressMs = millis();
         }
         prevTouch = touched;
         delay(50);
@@ -178,14 +193,15 @@ void setup() {
     }
 
 #ifdef BOARD_LILYGO_T_DISPLAY_S2
+    ResetLogger::loadEnergy24h(g_energy24h);
     esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
     if (wakeCause == ESP_SLEEP_WAKEUP_UNDEFINED) {
         s2Mgr.inspectTfCard();
         rtc_s2_touch_threshold = s2Mgr.calibrateTouchThreshold(rtc_s2_touch_thresholds);
-    } else if (rtc_s2_touch_threshold == 0) {
+    } else if (rtc_s2_touch_threshold < 10000) {
         rtc_s2_touch_threshold = s2Mgr.calibrateTouchThreshold(rtc_s2_touch_thresholds);
     }
-    bool alwaysOn = (config.power_mode >= 2) && !g_resetLog.survival_active;
+    bool alwaysOn = (config.power_mode >= 2 || isS2UsbPowered()) && !g_resetLog.survival_active;
     s2Mgr.initDisplay(alwaysOn);
     if (wakeCause == ESP_SLEEP_WAKEUP_UNDEFINED && !g_resetLog.survival_active) {
         s2Mgr.renderBootInfo(FIRMWARE_VERSION, TARGET_BOARD, config.station_id, config.power_mode);
@@ -216,7 +232,7 @@ void setup() {
         s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
         if (config.power_mode == 0) {
             SleepManager::enterDeepSleep(isDaytimeSolarWindow() ? 120 : 600);
-        } else if (config.power_mode <= 2 && !((bool)Serial || rtc_last_lipo_v > 4.30f)) {
+        } else if (config.power_mode <= 2 && !isS2UsbPowered()) {
             SleepManager::enterDeepSleep(30);
         }
     }
@@ -472,7 +488,7 @@ void clearRtcSamples() {
 
 void waitLightSleepOrMonitor(uint32_t seconds) {
 #if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(BOARD_LILYGO_T_DISPLAY_S2)
-    bool usbActive = (bool)Serial || (rtc_last_lipo_v > 4.30f);
+    bool usbActive = isS2UsbPowered();
     if (config.power_mode == 3 || usbActive) {
         Serial.printf("[Power] %s: Keeping USB/Serial active for %u seconds...\n",
                       (config.power_mode == 3) ? "Monitor" : "USB-Active", (unsigned)seconds);
@@ -484,16 +500,18 @@ void waitLightSleepOrMonitor(uint32_t seconds) {
         unsigned long durationMs = (unsigned long)seconds * 1000UL;
 #ifdef BOARD_LILYGO_T_DISPLAY_S2
         bool prevTouch = s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds);
+        unsigned long lastPressMs = 0;
 #endif
         while (millis() - startMs < durationMs) {
             checkSerialConfiguration();
 #ifdef BOARD_LILYGO_T_DISPLAY_S2
             bool touched = s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds);
-            if (touched && !prevTouch) {
+            if (touched && !prevTouch && (millis() - lastPressMs >= 300)) {
                 rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
                 s2Mgr.setBacklight(true);
                 s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
                 s2Mgr.printPageToSerial(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+                lastPressMs = millis();
             }
             prevTouch = touched;
 #endif
@@ -566,19 +584,16 @@ void runCycle() {
         rtc_last_power_mw = pwrMw;
         rtc_last_lipo_v = readings.lipo_v;
 
-        // Record energy slot (in Mode 0 on every wake; in Mode 1/2/3 on every 20th sample = 10 min)
+        // Record energy slot in Mode 0 on every wake (Mode 1/2/3 records from 10-min average below)
         if (config.power_mode == 0) {
-            recordEnergySlot(pwrMw, isDaytimeSolarWindow() ? 120 : 600);
-        } else if (active_sample_count == 19) {
-            recordEnergySlot(pwrMw, 600);
+            recordEnergySlot(pwrMw, isDaytimeSolarWindow() ? 120 : 600, true);
         }
 
-        if (config.power_mode >= 2) {
-            if (s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds)) {
-                rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
-            }
+        if ((config.power_mode >= 2 || isS2UsbPowered()) && !g_resetLog.survival_active) {
             s2Mgr.setBacklight(true);
             s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+        } else {
+            s2Mgr.setBacklight(false);
         }
     }
 #endif
@@ -835,6 +850,11 @@ void runCycle() {
     bool savedCurrentToNvs = false;
     if (!isInitialCycle && !g_resetLog.survival_active) {
         float pwrMw = computeSolarPowerMw(readings, inaData, config.static_load_ohm);
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+        if (config.power_mode != 0) {
+            recordEnergySlot(pwrMw, 600, true);
+        }
+#endif
         ResetLogger::pushSurvivalSample(g_resetLog, g_survivalLog,
                                         readings.solar_mv, readings.lipo_mv,
                                         readings.temp_c, pwrMw, 0);

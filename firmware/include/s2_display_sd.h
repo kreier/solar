@@ -8,6 +8,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include <esp_sleep.h>
+#include <driver/rtc_io.h>
 
 // LilyGO T-Display ESP32-S2 v1.1 (TTGO T8 ESP32-S2 v1.1) Hardware Pins
 #define S2_PIN_POWER_ON  14   // Peripheral power rail (HIGH = enables TFT & TF card on battery)
@@ -231,6 +232,10 @@ public:
     // Calibrate capacitive touch baseline on all test pins (GPIO 1, 2, 3, 7, 8)
     uint32_t calibrateTouchThreshold(uint32_t thresholdsOut[5] = nullptr) {
         pinMode(S2_BTN_PIN, INPUT_PULLUP);
+        // Dummy read + short settle delay so touch FSM is ready after SW_RESET / OTA
+        (void)touchRead(S2_TOUCH_PIN);
+        delay(20);
+
         uint32_t primaryThresh = 0;
         Serial.print(F("[Touch] Baselines:"));
         for (uint8_t p = 0; p < S2_TEST_TOUCH_COUNT; p++) {
@@ -241,9 +246,12 @@ public:
                 delay(4);
             }
             uint32_t baseline = sum / 8;
-            // On ESP32-S2, touchRead() increases when touched (~10% or +1200 min for bare header pins)
-            uint32_t delta = max((uint32_t)1200, baseline / 10);
-            uint32_t thresh = baseline + delta;
+            // Guard against invalid 0 readings right after SW_RESET (real S2 baseline is > 100,000)
+            uint32_t thresh = 0;
+            if (baseline >= 10000) {
+                uint32_t delta = max((uint32_t)5000, baseline / 4); // +25% margin to prevent USB->battery drift false wakes
+                thresh = baseline + delta;
+            }
             if (thresholdsOut) thresholdsOut[p] = thresh;
             if (pin == S2_TOUCH_PIN) primaryThresh = thresh;
             Serial.printf(" GPIO%u=%lu(>%lu)", pin, (unsigned long)baseline, (unsigned long)thresh);
@@ -254,17 +262,14 @@ public:
 
     bool isTouchActive(uint32_t primaryThreshold, const uint32_t thresholds[5] = nullptr) {
         if (digitalRead(S2_BTN_PIN) == LOW) {
-            Serial.println(F("[Input] BOOT button (GPIO0) pressed!"));
             return true;
         }
         for (uint8_t p = 0; p < S2_TEST_TOUCH_COUNT; p++) {
             uint8_t pin = S2_TEST_TOUCH_PINS[p];
             uint32_t thresh = thresholds ? thresholds[p] : (pin == S2_TOUCH_PIN ? primaryThreshold : 0);
-            if (thresh > 0) {
+            if (thresh >= 10000) {
                 uint32_t val = touchRead(pin);
                 if (val > thresh) {
-                    Serial.printf("[Input] Touch detected on GPIO%u (val=%lu > %lu)\n",
-                                  pin, (unsigned long)val, (unsigned long)thresh);
                     return true;
                 }
             }
@@ -274,10 +279,15 @@ public:
 
     void enableTouchWakeup(uint32_t threshold) {
         pinMode(S2_BTN_PIN, INPUT_PULLUP);
-        touchSleepWakeUpEnable(S2_TOUCH_PIN, threshold);
+        if (threshold >= 10000) {
+            touchSleepWakeUpEnable(S2_TOUCH_PIN, threshold);
+        }
+        // Keep GPIO0 pulled up in the RTC domain during Deep Sleep so EXT0 doesn't float LOW
+        rtc_gpio_init((gpio_num_t)S2_BTN_PIN);
+        rtc_gpio_set_direction((gpio_num_t)S2_BTN_PIN, RTC_GPIO_MODE_INPUT_ONLY);
+        rtc_gpio_pullup_en((gpio_num_t)S2_BTN_PIN);
+        rtc_gpio_pulldown_dis((gpio_num_t)S2_BTN_PIN);
         esp_sleep_enable_ext0_wakeup((gpio_num_t)S2_BTN_PIN, 0);
-        gpio_wakeup_enable((gpio_num_t)S2_BTN_PIN, GPIO_INTR_LOW_LEVEL);
-        esp_sleep_enable_gpio_wakeup();
     }
 
     // Read TF / MicroSD card after boot and print summary

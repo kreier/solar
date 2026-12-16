@@ -13,7 +13,7 @@
 #include "reset_logger.h"
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.3.2"
+#define FIRMWARE_VERSION "1.3.3"
 #endif
 
 struct BufferedSample {

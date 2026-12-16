@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.3] - 2026-12-17
+
+### Fixed & Added
+- **ESP32-S2 Battery Deep Sleep & Display Wake Fixes (`v1.3.3`)**:
+  - **RTC `EXT0` Pull-Up & Touch Calibration Guard (`s2_display_sd.h`)**: Added `rtc_gpio_pullup_en(GPIO_NUM_0)` for `EXT0` Deep Sleep wake (fixing `10s display -> 1s sleep` false-wake loops), added a `touchRead()` settle delay + `>= 10000` baseline guard against post-OTA `0 (>1200)` calibrations, and increased touch margin to `+25%` to prevent USB-to-battery capacitance drift false wakes.
+  - **Hardware VBAT USB Detection (`main.cpp`)**: Switched `isS2UsbPowered()` to check the onboard VBAT divider (`rtc_last_lipo_v > 4.30f`) when LiPo sensing is enabled (since `USBCDC::operator bool()` remains true after unplugging USB), so Mode 1/2 keeps the display **ON** while USB-powered and turns it **OFF** into `esp_deep_sleep_start(30)` within 30s of unplugging.
+  - **300 ms Button Debounce**: Added a `300 ms` cooldown on `BOOT` / touch page advances and removed noisy 50 ms polling logs.
+  - **NVS-Persisted 24h Energy (`reset_logger.h`, `main.cpp`)**: Stored the 144 × 10-minute energy slots (`eng24h`) in NVS Flash in `0.1 mWh` units and computed them from the 10-minute average power, preserving `Energy (24h)` across `RST`, OTA, and brownouts.
+  - **NVS Clock Fallback Fix**: Added `+ getRtcUptimeSeconds()` to `getBestUtcEpoch()` when `!rtc_time_synced` so NVS-buffered samples advance monotonically even after an initial upload timeout.
+- **Web Dashboard `v1.3.3`**: Bumped WebUI, Worker config, and firmware manifests (`docs/manifest*.json`) to `v1.3.3`.
+
 ## [1.3.2] - 2026-12-16
 
 ### Added & Fixed
