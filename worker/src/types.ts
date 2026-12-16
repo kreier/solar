@@ -55,6 +55,7 @@ export interface Ina3221Metrics {
 
 export interface BufferedBatchSample {
   boot_count?: number;
+  epoch_s?: number;
   uptime_s?: number;
   solar_mv: number;
   lipo_mv?: number;
@@ -93,6 +94,7 @@ export interface TelemetryPayload {
   ina3221?: Ina3221Metrics;
   monitor?: MonitorMetrics;
   uptime_s?: number;
+  batch_only?: boolean;
   batch_samples?: BufferedBatchSample[];
   prev_cycle?: CycleMetrics;
   current_cycle?: CycleMetrics;

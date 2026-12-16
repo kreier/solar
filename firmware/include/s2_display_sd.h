@@ -151,6 +151,14 @@ public:
         _tft.printf("Touch GPIO%d: next view", S2_TOUCH_PIN);
     }
 
+    void printPageToSerial(uint8_t page, float solarV, float powerMw, float lipoV, float energy24hMwh, uint8_t powerMode) {
+        const char *pageNames[] = { "Solar Voltage", "Solar Power", "LiPo Voltage", "Energy (24h)" };
+        uint8_t idx = page % S2_PAGE_COUNT;
+        Serial.printf("[Display] Page %u/%u (%s) | M%u | Sol=%.2fV P=%.1fmW Bat=%.3fV E24h=%.1fmWh\n",
+                      (unsigned)(idx + 1), (unsigned)S2_PAGE_COUNT, pageNames[idx],
+                      powerMode, solarV, powerMw, lipoV, energy24hMwh);
+    }
+
     void renderPortalInfo(const char *apSsid, const char *apPass, const char *apIp = "192.168.4.1") {
         if (!_tftInitialized) return;
         setBacklight(true);
@@ -184,6 +192,40 @@ public:
         _tft.setTextColor(ST77XX_CYAN);
         _tft.setCursor(10, 114);
         _tft.printf("Open http://%s", apIp);
+    }
+
+    void renderBootInfo(const char *fwVersion, const char *boardName, const char *stationId, uint8_t powerMode) {
+        if (!_tftInitialized) return;
+        setBacklight(true);
+        _tft.fillScreen(ST77XX_BLACK);
+
+        _tft.fillRect(0, 0, 240, 24, 0x18E3); // Dark slate header
+        _tft.setTextSize(1);
+        _tft.setTextColor(ST77XX_CYAN);
+        _tft.setCursor(8, 8);
+        _tft.print("SOLAR TELEMETRY MONITOR");
+
+        _tft.setTextSize(2);
+        _tft.setTextColor(ST77XX_YELLOW);
+        _tft.setCursor(10, 32);
+        _tft.printf("v%s (%s)", fwVersion, boardName);
+
+        _tft.setTextSize(1);
+        _tft.setTextColor(ST77XX_WHITE);
+        _tft.setCursor(10, 58);
+        _tft.print("github.com/kreier/solar");
+
+        _tft.setTextColor(ST77XX_GREEN);
+        _tft.setCursor(10, 78);
+        _tft.printf("Station: %s", stationId);
+
+        _tft.setTextColor(0x8410);
+        _tft.setCursor(10, 96);
+        _tft.printf("Mode: %u | solar.kreier.workers.dev", powerMode);
+
+        _tft.setTextColor(ST77XX_CYAN);
+        _tft.setCursor(10, 116);
+        _tft.print("Booting & syncing telemetry...");
     }
 
     // Calibrate capacitive touch baseline on all test pins (GPIO 1, 2, 3, 7, 8)
@@ -233,6 +275,7 @@ public:
     void enableTouchWakeup(uint32_t threshold) {
         pinMode(S2_BTN_PIN, INPUT_PULLUP);
         touchSleepWakeUpEnable(S2_TOUCH_PIN, threshold);
+        esp_sleep_enable_ext0_wakeup((gpio_num_t)S2_BTN_PIN, 0);
         gpio_wakeup_enable((gpio_num_t)S2_BTN_PIN, GPIO_INTR_LOW_LEVEL);
         esp_sleep_enable_gpio_wakeup();
     }

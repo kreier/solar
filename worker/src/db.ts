@@ -79,14 +79,17 @@ export class Database {
       let lastTempC = payload.temp_c;
       for (let i = 0; i < count; i++) {
         const sample = payload.batch_samples[i];
-        // Use exact uptime_s delta if available; fall back to 10-minute spacing
+        // Use explicit epoch_s (NVS-persisted samples) if valid, else uptime_s delta, else 10-minute spacing
+        const hasEpoch = sample.epoch_s != null && sample.epoch_s > 1700000000;
         const hasUptimeDelta =
           sample.uptime_s != null &&
           payload.uptime_s != null &&
           payload.uptime_s >= sample.uptime_s;
-        const sampleTimeMs = hasUptimeDelta
-          ? nowMs - (payload.uptime_s! - sample.uptime_s!) * 1000
-          : nowMs - (count - i) * 10 * 60 * 1000;
+        const sampleTimeMs = hasEpoch
+          ? sample.epoch_s! * 1000
+          : hasUptimeDelta
+            ? nowMs - (payload.uptime_s! - sample.uptime_s!) * 1000
+            : nowMs - (count - i) * 10 * 60 * 1000;
         const sampleTime = new Date(sampleTimeMs).toISOString();
 
         if (!sample.solar_only && sample.lipo_mv != null) {
@@ -133,6 +136,10 @@ export class Database {
         );
       }
       await this.db.batch(batchStmts);
+    }
+
+    if (payload.batch_only) {
+      return;
     }
 
     // 2. Insert current latest cycle measurement

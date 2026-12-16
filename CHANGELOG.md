@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-16
+
+### Added & Fixed
+- **Firmware `v1.3.2` (All Variants, ESP32-S2 Reliability & Persistence)**:
+  - **NVS Flash Reset, Brownout & Survival Ring Buffers (`reset_logger.h`)**: Persists a 16-entry reset/brownout log (`rst_log`) and 48-entry measurement buffer (`surv_log`, ~8h of 10-minute intervals) in NVS Flash before Wi-Fi/upload so data survives `RST`, Deep Sleep, and brownouts. Automatically enters 10-minute Deep Sleep Survival Mode on `ESP_RST_BROWNOUT` until `VBAT >= 3.75 V` or `Solar >= 4.20 V`, with `last_known_epoch_s + uptime_s` clock fallback.
+  - **Full NVS Backlog Drain**: Automatically drains all remaining NVS-buffered samples in compact `<= 4`-sample `batch_only` HTTPS POSTs while Wi-Fi is already connected (right after reset or reconnect).
+  - **ESP32-S2 Mode 1 Stability & 8 MB QSPI PSRAM**: Enabled `-D BOARD_HAS_PSRAM` for `lilygo-t-display-s2`, moved Mode 1/2/3 rolling accumulators into `RTC_DATA_ATTR`, and replaced Light Sleep on ESP32-S2 with USB-aware active wait (`delay(50)` on USB) and `esp_deep_sleep_start(30)` on battery (with `ext0` `GPIO 0` + capacitive touch `GPIO 7` wakeup) to eliminate USB-OTG Light Sleep lockups.
+  - **TLS POST Reliability**: Fixed `secClient.setTimeout(10)` (seconds), switched to `256`-byte chunked writes without blocking `flush()`, and trimmed per-POST metadata bloat.
+  - **Diagnostics & Display**: Added 2-second TFT + Serial boot info screen (version, repo, PSRAM & Heap status), per-wake Mode 1 progress (`#X/20`, measurements, wake ms, seconds to upload), `BOOT`-button serial page printout, `RESETS` serial command, and per-upload `System Metrics` (`Heap`, `PSRAM`, `StackHWM`).
+  - **Consistent Mode `0–3` Labels**: Aligned mode numbering and descriptions (`30s sample`, `Deep Sleep / USB-Active`) across firmware serial logs, Soft-AP portal, and Web UI.
+- **Cloudflare Worker & Web Dashboard `v1.3.2`**:
+  - Added `epoch_s` timestamp support and `batch_only` ingestion in `worker/src/db.ts` for exact NVS backlog recovery.
+  - Updated WebUI & GitHub Pages (`docs/index.html`, manifests) to `v1.3.2` with aligned operational mode labels.
+
 ## [1.3.1] - 2026-12-15
 
 ### Fixed & Changed

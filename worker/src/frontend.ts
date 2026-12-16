@@ -493,7 +493,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="title-area">
         <h1>
           <span>☀️</span> Solar Telemetry Fleet
-          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.3.1</span>
+          <span class="badge badge-blue" style="font-size:0.75rem;vertical-align:middle;margin-left:0.5rem;" title="Web Dashboard Application Version">Web v1.3.2</span>
         </h1>
         <div class="subtitle" id="station-subtitle">Connecting to Cloudflare D1 Edge Ingestion...</div>
       </div>
@@ -816,9 +816,9 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <p>ESP32 Solar Telemetry Fleet &bull; Minimal SPIFFS &bull; Dual OTA &bull; Cloudflare Edge &amp; D1 Database</p>
       <p>
         <a href="https://github.com/kreier/solar" target="_blank">kreier/solar on GitHub</a> &bull;
-        <span>Website v1.3.1</span> &bull;
-        <span>Firmware v<span id="fw-version">1.3.1</span> (Stable)</span> &bull;
-        <span class="badge badge-green" style="padding:0.1rem 0.4rem;">v1.3.1</span> &bull;
+        <span>Website v1.3.2</span> &bull;
+        <span>Firmware v<span id="fw-version">1.3.2</span> (Stable)</span> &bull;
+        <span class="badge badge-green" style="padding:0.1rem 0.4rem;">v1.3.2</span> &bull;
         <a href="javascript:void(0)" onclick="openFlashModal()">Web Firmware Flasher</a>
       </p>
     </footer>
@@ -830,7 +830,7 @@ export function renderDashboardHtml(workerUrl?: string): string {
       <div class="modal-header">
         <div class="modal-title">
           <span>⚡ Web Firmware Installer</span>
-          <span class="badge badge-green" id="modal-ver-badge">v1.3.1 Stable</span>
+          <span class="badge badge-green" id="modal-ver-badge">v1.3.2 Stable</span>
         </div>
         <button class="modal-close-btn" onclick="closeFlashModal()" title="Close dialog">✕</button>
       </div>
@@ -942,7 +942,8 @@ export function renderDashboardHtml(workerUrl?: string): string {
               <div>
                 <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Firmware Version:</label>
                 <select id="otaFwSelect" style="width:100%;font-size:0.82rem;padding:0.4rem;background:var(--bg-inset);color:var(--text);border:1px solid var(--border);border-radius:6px;">
-                  <option value="1.3.1" selected>v1.3.1 Stable (Latest: Chunked TLS POST, S2 Mode 3 &amp; INA3221 CH1 Fix)</option>
+                  <option value="1.3.2" selected>v1.3.2 Stable (Latest: S2 8MB PSRAM, NVS Flash Ring Buffer &amp; Mode 1 Deep Sleep)</option>
+                <option value="1.3.1">v1.3.1 Stable (Chunked TLS POST, S2 Mode 3 &amp; INA3221 CH1 Fix)</option>
                 <option value="1.3.0">v1.3.0 Stable (2-min Daytime Solar, ESP32-S2, 365d Heatmap)</option>
                   <option value="1.2.3-canary">v1.2.3 Canary (2-min Daytime Solar &amp; 14d/28d UI)</option>
                   <option value="1.2.2-canary">v1.2.2 Canary (50.6s INA3221 Hardware Averaging)</option>
@@ -1018,7 +1019,8 @@ export function renderDashboardHtml(workerUrl?: string): string {
             <div>
               <label style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:0.3rem;color:var(--text-muted);">Firmware Release Channel:</label>
               <select id="flasherVerSelect" style="width:100%;" onchange="updateFlasherManifest()">
-                <option value="1.3.1" selected>v1.3.1 Stable (Latest: Chunked TLS POST, S2 Mode 3 &amp; INA3221 CH1 Fix)</option>
+                <option value="1.3.2" selected>v1.3.2 Stable (Latest: S2 8MB PSRAM, NVS Flash Ring Buffer &amp; Mode 1 Deep Sleep)</option>
+                <option value="1.3.1">v1.3.1 Stable (Chunked TLS POST, S2 Mode 3 &amp; INA3221 CH1 Fix)</option>
                 <option value="1.3.0">v1.3.0 Stable (2-min Daytime Solar, ESP32-S2, 365d Heatmap)</option>
                 <option value="1.2.3-canary">v1.2.3 Canary (2-min Daytime Solar &amp; 14d/28d UI)</option>
                 <option value="1.2.1-canary">v1.2.1 Canary (10-Cycle INA3221 Averaging)</option>
@@ -1199,9 +1201,9 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 firmwa
           <div>
             <label style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Operational Mode (Synchronized via OTA check)</label>
             <select id="settings-power-mode" style="width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.8rem; color: var(--text);">
-              <option value="0">0. Low Power (Deep Sleep, 10m RTC sample, 1h Wi-Fi burst upload, 24h OTA)</option>
-              <option value="1">1. Active (Light Sleep, 1m sample, 10m avg upload, 1h OTA)</option>
-              <option value="2">2. Verbose (Active + 1m serial diagnostics)</option>
+              <option value="0">0. Low Power (Deep Sleep, 2m day / 10m night, 1h Wi-Fi burst upload, 24h OTA)</option>
+              <option value="1">1. Active (Deep Sleep / USB-Active, 30s sample, 10m avg upload, 1h OTA)</option>
+              <option value="2">2. Verbose (Active + 30s serial diagnostics)</option>
               <option value="3">3. Monitor (Active + 2.4GHz RF &amp; BLE occupancy scan)</option>
             </select>
           </div>

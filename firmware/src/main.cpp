@@ -10,12 +10,13 @@
 #include "double_reset.h"
 #include "portal_manager.h"
 #include "monitor_manager.h"
+#include "reset_logger.h"
 #ifdef BOARD_LILYGO_T_DISPLAY_S2
 #include "s2_display_sd.h"
 #endif
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.3.1"
+#define FIRMWARE_VERSION "1.3.2"
 #endif
 
 #ifndef TARGET_BOARD
@@ -30,6 +31,7 @@ RTC_DATA_ATTR int rtc_boot_count = 0;
 RTC_DATA_ATTR int rtc_upload_count = 0;
 RTC_DATA_ATTR bool rtc_time_synced = false;
 RTC_DATA_ATTR int64_t rtc_time_offset_s = 0;
+RTC_DATA_ATTR int64_t rtc_tz_offset_s = 0;
 RTC_DATA_ATTR uint8_t rtc_mode0_slot = 0;
 RTC_DATA_ATTR BufferedSample rtc_samples[MAX_RTC_SAMPLES];
 RTC_DATA_ATTR uint8_t rtc_sample_head = 0;
@@ -38,25 +40,26 @@ RTC_DATA_ATTR uint8_t rtc_bssid[6] = {0};
 RTC_DATA_ATTR int32_t rtc_channel = 0;
 
 // 10-minute rolling accumulator (20 x 30s samples) for Active (1), Verbose (2), and Monitor (3) modes
-uint8_t active_sample_count = 0;
-float active_temp_sum = 0.0f;
-int32_t active_solar_sum = 0;
-int32_t active_lipo_sum = 0;
-float active_ch1_v_sum = 0.0f;
-float active_ch1_ma_sum = 0.0f;
-float active_ch1_mw_sum = 0.0f;
-float active_ch2_v_sum = 0.0f;
-float active_ch2_ma_sum = 0.0f;
-float active_ch2_mw_sum = 0.0f;
-float active_ch3_v_sum = 0.0f;
-float active_ch3_ma_sum = 0.0f;
-float active_ch3_mw_sum = 0.0f;
-float active_ch3_res_sum = 0.0f;
+// Stored in RTC Slow Memory so Deep Sleep cycles on ESP32-S2 preserve the rolling average.
+RTC_DATA_ATTR uint8_t active_sample_count = 0;
+RTC_DATA_ATTR float active_temp_sum = 0.0f;
+RTC_DATA_ATTR int32_t active_solar_sum = 0;
+RTC_DATA_ATTR int32_t active_lipo_sum = 0;
+RTC_DATA_ATTR float active_ch1_v_sum = 0.0f;
+RTC_DATA_ATTR float active_ch1_ma_sum = 0.0f;
+RTC_DATA_ATTR float active_ch1_mw_sum = 0.0f;
+RTC_DATA_ATTR float active_ch2_v_sum = 0.0f;
+RTC_DATA_ATTR float active_ch2_ma_sum = 0.0f;
+RTC_DATA_ATTR float active_ch2_mw_sum = 0.0f;
+RTC_DATA_ATTR float active_ch3_v_sum = 0.0f;
+RTC_DATA_ATTR float active_ch3_ma_sum = 0.0f;
+RTC_DATA_ATTR float active_ch3_mw_sum = 0.0f;
+RTC_DATA_ATTR float active_ch3_res_sum = 0.0f;
 
 // 2-minute solar accumulator (4 x 30s samples) for daytime (06:00-18:00) high-res solar logging
-uint8_t solar_2m_count = 0;
-int32_t solar_2m_mv_sum = 0;
-float solar_2m_mw_sum = 0.0f;
+RTC_DATA_ATTR uint8_t solar_2m_count = 0;
+RTC_DATA_ATTR int32_t solar_2m_mv_sum = 0;
+RTC_DATA_ATTR float solar_2m_mw_sum = 0.0f;
 
 static inline int getLocalHour() {
     if (!rtc_time_synced) return -1;
@@ -86,6 +89,9 @@ AppConfigManager configMgr;
 SolarConfig config;
 CycleTimer timer;
 DoubleResetDetector drd(3500); // 3.5-second double reset window for reliable manual portal entry
+ResetLogState g_resetLog;
+SurvivalLogState g_survivalLog;
+esp_reset_reason_t g_bootResetReason = ESP_RST_UNKNOWN;
 
 #ifdef BOARD_LILYGO_T_DISPLAY_S2
 S2DisplaySdManager s2Mgr;
@@ -113,6 +119,7 @@ static inline void recordEnergySlot(float powerMw, uint32_t durationSec) {
 static void handleS2TouchWakeScreen() {
     s2Mgr.setBacklight(true);
     s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+    s2Mgr.printPageToSerial(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
 
     unsigned long lastInteractionMs = millis();
     bool prevTouch = true; // Finger/button may still be active at wake
@@ -121,6 +128,7 @@ static void handleS2TouchWakeScreen() {
         if (touched && !prevTouch) {
             rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
             s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+            s2Mgr.printPageToSerial(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
             lastInteractionMs = millis();
         }
         prevTouch = touched;
@@ -141,7 +149,20 @@ void setup() {
     Serial.println();
     Serial.println(F("=================================================="));
     Serial.printf("   Solar Telemetry Monitor v%s (%s)\n", FIRMWARE_VERSION, TARGET_BOARD);
+    Serial.printf("   Heap: %lu B | PSRAM: %lu B\n",
+                  (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getPsramSize());
     Serial.println(F("=================================================="));
+
+    // Persist reset/brownout history to Flash immediately before Wi-Fi or heavy loads
+    g_bootResetReason = ResetLogger::recordBootReset(g_resetLog);
+    ResetLogger::loadSurvivalState(g_survivalLog);
+    if (g_bootResetReason != ESP_RST_DEEPSLEEP) {
+        Serial.printf("[Reset] Reason: %s (%d) | Brownouts: %lu | Panic/WDT: %lu | Survival: %s\n",
+                      ResetLogger::reasonToString(g_bootResetReason), (int)g_bootResetReason,
+                      (unsigned long)g_resetLog.brownout_count,
+                      (unsigned long)g_resetLog.panic_wdt_count,
+                      g_resetLog.survival_active ? "ACTIVE" : "OFF");
+    }
 
     adc.begin();
     configMgr.loadConfig(config);
@@ -164,13 +185,39 @@ void setup() {
     } else if (rtc_s2_touch_threshold == 0) {
         rtc_s2_touch_threshold = s2Mgr.calibrateTouchThreshold(rtc_s2_touch_thresholds);
     }
-    bool alwaysOn = (config.power_mode >= 2);
+    bool alwaysOn = (config.power_mode >= 2) && !g_resetLog.survival_active;
     s2Mgr.initDisplay(alwaysOn);
-    if ((wakeCause == ESP_SLEEP_WAKEUP_TOUCHPAD || wakeCause == ESP_SLEEP_WAKEUP_GPIO) && !alwaysOn) {
+    if (wakeCause == ESP_SLEEP_WAKEUP_UNDEFINED && !g_resetLog.survival_active) {
+        s2Mgr.renderBootInfo(FIRMWARE_VERSION, TARGET_BOARD, config.station_id, config.power_mode);
+        delay(2000);
+        if (!alwaysOn) {
+            s2Mgr.setBacklight(false);
+        }
+        // Print boot info to Serial after 2s TFT splash (gives USB-OTG time to enumerate)
+        Serial.println(F("=================================================="));
+        Serial.printf("   Solar Telemetry Monitor v%s (%s)\n", FIRMWARE_VERSION, TARGET_BOARD);
+        Serial.println(F("   Repo: https://github.com/kreier/solar"));
+        Serial.printf("   Station: %s | Mode: %u | Reset: %s (Brownouts: %lu)\n",
+                      config.station_id, config.power_mode,
+                      ResetLogger::reasonToString(g_bootResetReason),
+                      (unsigned long)g_resetLog.brownout_count);
+        Serial.printf("   PSRAM: %s (%lu B / %.1f MB, free %lu B)\n",
+                      psramFound() ? "FOUND" : "NOT FOUND",
+                      (unsigned long)ESP.getPsramSize(),
+                      ESP.getPsramSize() / (1024.0f * 1024.0f),
+                      (unsigned long)ESP.getFreePsram());
+        Serial.printf("   Heap: free=%lu B (min=%lu B) | NVSBuf=%u/%d\n",
+                      (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(),
+                      g_survivalLog.count, MAX_SURVIVAL_SAMPLES);
+        Serial.println(F("=================================================="));
+    }
+    if ((wakeCause == ESP_SLEEP_WAKEUP_TOUCHPAD || wakeCause == ESP_SLEEP_WAKEUP_EXT0 || wakeCause == ESP_SLEEP_WAKEUP_GPIO) && !alwaysOn) {
         handleS2TouchWakeScreen();
         s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
         if (config.power_mode == 0) {
             SleepManager::enterDeepSleep(isDaytimeSolarWindow() ? 120 : 600);
+        } else if (config.power_mode <= 2 && !((bool)Serial || rtc_last_lipo_v > 4.30f)) {
+            SleepManager::enterDeepSleep(30);
         }
     }
 #endif
@@ -364,8 +411,11 @@ void checkSerialConfiguration() {
             Serial.println(F("[OTA] Manual OTA update check requested via serial..."));
             OtaManager::checkForUpdate(config, configMgr, FIRMWARE_VERSION);
         } else if (line.equalsIgnoreCase("STATUS")) {
-            Serial.printf("[Status] Station: %s, PowerMode: %d, Canary: %d, SSID: %s, HasToken: %d\n",
-                          config.station_id, config.power_mode, config.is_canary, config.wifi_ssid, configMgr.hasDeviceToken());
+            Serial.printf("[Status] Station: %s, PowerMode: %d, Canary: %d, SSID: %s, HasToken: %d, Brownouts: %lu\n",
+                          config.station_id, config.power_mode, config.is_canary, config.wifi_ssid,
+                          configMgr.hasDeviceToken(), (unsigned long)g_resetLog.brownout_count);
+        } else if (line.equalsIgnoreCase("RESETS")) {
+            ResetLogger::printHistory(g_resetLog, g_survivalLog);
         }
     }
 }
@@ -421,8 +471,15 @@ void clearRtcSamples() {
 }
 
 void waitLightSleepOrMonitor(uint32_t seconds) {
+#if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(BOARD_LILYGO_T_DISPLAY_S2)
+    bool usbActive = (bool)Serial || (rtc_last_lipo_v > 4.30f);
+    if (config.power_mode == 3 || usbActive) {
+        Serial.printf("[Power] %s: Keeping USB/Serial active for %u seconds...\n",
+                      (config.power_mode == 3) ? "Monitor" : "USB-Active", (unsigned)seconds);
+#else
     if (config.power_mode == 3) {
         Serial.printf("[Power] Monitor: Keeping USB/Serial active for %u seconds...\n", (unsigned)seconds);
+#endif
         unsigned long startMs = millis();
         unsigned long durationMs = (unsigned long)seconds * 1000UL;
 #ifdef BOARD_LILYGO_T_DISPLAY_S2
@@ -434,7 +491,9 @@ void waitLightSleepOrMonitor(uint32_t seconds) {
             bool touched = s2Mgr.isTouchActive(rtc_s2_touch_threshold, rtc_s2_touch_thresholds);
             if (touched && !prevTouch) {
                 rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
+                s2Mgr.setBacklight(true);
                 s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
+                s2Mgr.printPageToSerial(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
             }
             prevTouch = touched;
 #endif
@@ -447,21 +506,12 @@ void waitLightSleepOrMonitor(uint32_t seconds) {
     if (config.power_mode <= 1) {
         s2Mgr.setBacklight(false);
     }
+    // On ESP32-S2 battery operation, Deep Sleep avoids Light Sleep USB-OTG/clock lockups while RTC_DATA_ATTR preserves accumulators.
     s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
-#endif
+    timer.finalizeAndSaveForNextCycle();
+    SleepManager::enterDeepSleep(seconds);
+#else
     SleepManager::enterLightSleep(seconds);
-#ifdef BOARD_LILYGO_T_DISPLAY_S2
-    {
-        esp_sleep_wakeup_cause_t lc = esp_sleep_get_wakeup_cause();
-        if (lc == ESP_SLEEP_WAKEUP_TOUCHPAD || lc == ESP_SLEEP_WAKEUP_GPIO) {
-            if (config.power_mode == 1) {
-                handleS2TouchWakeScreen();
-            } else {
-                rtc_s2_page = (rtc_s2_page + 1) % S2_PAGE_COUNT;
-                s2Mgr.renderPage(rtc_s2_page, rtc_last_solar_v, rtc_last_power_mw, rtc_last_lipo_v, getEnergy24hMwh(), config.power_mode);
-            }
-        }
-    }
 #endif
 }
 
@@ -469,10 +519,10 @@ void runCycle() {
     timer.startCycle();
 
     const char *modeNames[] = {
-        "1. Low Power (Deep Sleep)",
-        "2. Active (Light Sleep)",
-        "3. Verbose",
-        "4. Monitor"
+        "0. Low Power (Deep Sleep, 2m day / 10m night, 1h upload, 24h OTA)",
+        "1. Active (Deep Sleep / USB-Active, 30s sample, 10m avg upload, 1h OTA)",
+        "2. Verbose (Active + 30s serial diagnostics)",
+        "3. Monitor (Active + 2.4GHz RF & BLE scan)"
     };
     const char *modeStr = (config.power_mode <= 3) ? modeNames[config.power_mode] : "Custom";
 
@@ -578,6 +628,30 @@ void runCycle() {
     // Check serial configuration commands
     checkSerialConfiguration();
 
+    // Brownout / Low-Battery Survival Mode: avoid Wi-Fi TX bursts until VBAT >= 3.75V or solar >= 4.20V
+    if (g_resetLog.survival_active) {
+        bool canAttemptUpload = (!config.enable_lipo) || (readings.lipo_mv >= 3750) || (readings.solar_mv >= 4200);
+        if (!canAttemptUpload) {
+            float pwrMw = computeSolarPowerMw(readings, inaData, config.static_load_ohm);
+            const uint32_t survSleepSec = 600;
+            ResetLogger::pushSurvivalSample(g_resetLog, g_survivalLog,
+                                            readings.solar_mv, readings.lipo_mv,
+                                            readings.temp_c, pwrMw, survSleepSec);
+            Serial.printf("[Survival] Battery low (%dmV < 3750mV, Sol: %dmV). Saved to Flash (%u/%d). Deep sleeping 10m...\n",
+                          readings.lipo_mv, readings.solar_mv,
+                          g_survivalLog.count, MAX_SURVIVAL_SAMPLES);
+            timer.finalizeAndSaveForNextCycle();
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+            s2Mgr.setBacklight(false);
+            s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+#endif
+            SleepManager::enterDeepSleep(survSleepSec);
+            return;
+        }
+        Serial.printf("[Survival] Power recovered (Bat: %dmV, Sol: %dmV). Attempting upload (%u Flash samples)...\n",
+                      readings.lipo_mv, readings.solar_mv, g_survivalLog.count);
+    }
+
     // 2. Power Saving & Operating Mode Decision
     // ==========================================
     bool daytime = isDaytimeSolarWindow();
@@ -677,13 +751,19 @@ void runCycle() {
             }
         }
 
-        // If fewer than 20 samples (10 minutes not reached) and not initial cycle after reset, return to Light Sleep
-        if (active_sample_count < 20 && !isInitialCycle) {
+        // If fewer than 20 samples (10 minutes not reached) and not initial cycle or survival recovery, return to Light Sleep
+        if (active_sample_count < 20 && !isInitialCycle && !g_resetLog.survival_active) {
+            uint32_t secsLeft = (uint32_t)(20 - active_sample_count) * 30U;
             if (config.power_mode == 2 || config.power_mode == 3) {
-                Serial.printf("[Power] %s: Sample #%d/20 recorded (Temp: %.1fC, Sol: %dmV, Bat: %dmV, Pwr: %.1fmW). %s\n",
+                Serial.printf("[Power] %s: Sample #%d/20 recorded (Temp: %.1fC, Sol: %dmV, Bat: %dmV, Pwr: %.1fmW, %us left). %s\n",
                               (config.power_mode == 3) ? "Monitor" : "Verbose",
                               active_sample_count, readings.temp_c, readings.solar_mv, readings.lipo_mv, curPowerMw,
+                              (unsigned)secsLeft,
                               (config.power_mode == 3) ? "Waiting 30s (USB active)..." : "Sleeping 30s...");
+            } else {
+                Serial.printf("[Mode 1] #%d/20 | T=%.1fC Sol=%.2fV Bat=%.3fV P=%.1fmW | wake=%lums | %us to upload\n",
+                              active_sample_count, readings.temp_c, readings.solar_v, readings.lipo_v, curPowerMw,
+                              (unsigned long)timer.getTotalActiveDuration(), (unsigned)secsLeft);
             }
             timer.finalizeAndSaveForNextCycle();
             waitLightSleepOrMonitor(30);
@@ -751,6 +831,16 @@ void runCycle() {
         monitorMetrics = MonitorManager::performScan(13);
     }
 
+    // Persist completed 10-minute interval to NVS Flash BEFORE Wi-Fi/upload so it survives RST or brownout
+    bool savedCurrentToNvs = false;
+    if (!isInitialCycle && !g_resetLog.survival_active) {
+        float pwrMw = computeSolarPowerMw(readings, inaData, config.static_load_ohm);
+        ResetLogger::pushSurvivalSample(g_resetLog, g_survivalLog,
+                                        readings.solar_mv, readings.lipo_mv,
+                                        readings.temp_c, pwrMw, 0);
+        savedCurrentToNvs = true;
+    }
+
     // 3. Wi-Fi Connection Phase
     bool online = connectToWiFi();
     bool uploadOk = false;
@@ -776,16 +866,40 @@ void runCycle() {
         // Telemetry Upload
         if (configMgr.hasDeviceToken()) {
             String token = configMgr.getDeviceToken();
+            uint8_t olderNvsCount = savedCurrentToNvs
+                ? (g_survivalLog.count > 0 ? (uint8_t)(g_survivalLog.count - 1) : 0)
+                : g_survivalLog.count;
+            uint8_t maxNvsToSend = (olderNvsCount < 3) ? olderNvsCount : 3;
+            uint8_t nvsSent = 0;
+
             uploadOk = ApiClient::uploadTelemetry(
                 config.worker_url, token, config, readings, inaData, timer,
                 (rtc_sample_count > 0) ? rtc_samples : nullptr,
                 rtc_sample_count,
                 (config.power_mode == 3) ? &monitorMetrics : nullptr,
-                rtc_sample_head, MAX_RTC_SAMPLES
+                rtc_sample_head, MAX_RTC_SAMPLES,
+                &g_resetLog,
+                &g_survivalLog,
+                maxNvsToSend,
+                &nvsSent
             );
 
             if (uploadOk) {
                 clearRtcSamples();
+                if (savedCurrentToNvs) {
+                    ResetLogger::popNewestSurvivalSample(g_survivalLog);
+                }
+                if (nvsSent > 0) {
+                    ResetLogger::popSurvivalSamples(g_survivalLog, nvsSent);
+                }
+                if (g_survivalLog.count > 0) {
+                    Serial.printf("[NVS-Drain] Draining %u remaining buffered samples from Flash...\n", g_survivalLog.count);
+                    ApiClient::drainNvsSamples(config.worker_url, token, config, g_survivalLog);
+                }
+                if (g_resetLog.survival_active) {
+                    ResetLogger::setSurvivalActive(g_resetLog, false);
+                    Serial.println(F("[Survival] Recovery upload succeeded; exiting brownout survival mode."));
+                }
             }
 
             // OTA Check: Immediately after reset, daily in Low Power (every 24 uploads = 24h), hourly in Active/Verbose/Monitor (every 6 uploads = 60m)
@@ -805,12 +919,33 @@ void runCycle() {
         }
     }
 
-    // Preserve unsent measurement in the RTC rotating buffer if offline or upload failed
+    // Preserve unsent measurement if offline or upload failed
     if (!uploadOk) {
-        BufferedSample failedSample = buildBufferedSample(timer.getBootCount(), readings, inaData, config.static_load_ohm);
-        pushRtcSample(failedSample);
-        Serial.printf("[Buffer] Upload not completed; sample retained in RTC rotating buffer (%d/%d slots used)\n",
-                      rtc_sample_count, MAX_RTC_SAMPLES);
+        if (g_resetLog.survival_active) {
+            float pwrMw = computeSolarPowerMw(readings, inaData, config.static_load_ohm);
+            const uint32_t survSleepSec = 600;
+            ResetLogger::pushSurvivalSample(g_resetLog, g_survivalLog,
+                                            readings.solar_mv, readings.lipo_mv,
+                                            readings.temp_c, pwrMw, survSleepSec);
+            Serial.printf("[Survival] Upload failed; sample saved to Flash (%u/%d). Deep sleeping 10m...\n",
+                          g_survivalLog.count, MAX_SURVIVAL_SAMPLES);
+            timer.finalizeAndSaveForNextCycle();
+#ifdef BOARD_LILYGO_T_DISPLAY_S2
+            s2Mgr.setBacklight(false);
+            s2Mgr.enableTouchWakeup(rtc_s2_touch_threshold);
+#endif
+            SleepManager::enterDeepSleep(survSleepSec);
+            return;
+        }
+        if (savedCurrentToNvs) {
+            Serial.printf("[Buffer] Upload not completed; sample retained in NVS Flash (%u/%d slots used)\n",
+                          g_survivalLog.count, MAX_SURVIVAL_SAMPLES);
+        } else {
+            BufferedSample failedSample = buildBufferedSample(timer.getBootCount(), readings, inaData, config.static_load_ohm);
+            pushRtcSample(failedSample);
+            Serial.printf("[Buffer] Upload not completed; sample retained in RTC rotating buffer (%d/%d slots used)\n",
+                          rtc_sample_count, MAX_RTC_SAMPLES);
+        }
     }
 
     timer.finalizeAndSaveForNextCycle();
@@ -825,9 +960,6 @@ void runCycle() {
         Serial.printf("[Power] Entering DEEP SLEEP for %u seconds...\n", (unsigned)sleepSec);
         SleepManager::enterDeepSleep(sleepSec);
     } else {
-        if (config.power_mode != 3) {
-            Serial.println(F("[Power] Entering LIGHT SLEEP for 30 seconds..."));
-        }
         waitLightSleepOrMonitor(30);
     }
 }

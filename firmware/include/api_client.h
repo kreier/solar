@@ -10,9 +10,10 @@
 #include "cycle_timer.h"
 #include "app_config.h"
 #include "monitor_manager.h"
+#include "reset_logger.h"
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "1.3.1"
+#define FIRMWARE_VERSION "1.3.2"
 #endif
 
 struct BufferedSample {
@@ -154,6 +155,10 @@ public:
         Serial.println(F("--------------------------------------------------"));
         Serial.printf("  >> Total Upload Phase  : %4lu ms\n", (unsigned long)(dns_ms + tcp_ms + tls_ms + post_ms + server_ms));
         Serial.printf("  >> Total Active Cycle  : %4lu ms\n", (unsigned long)timer.getTotalActiveDuration());
+        Serial.printf("  >> System Metrics      : Heap=%luB (min=%luB) | PSRAM=%lu/%luB | StackHWM=%luB\n",
+                      (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(),
+                      (unsigned long)ESP.getFreePsram(), (unsigned long)ESP.getPsramSize(),
+                      (unsigned long)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
         Serial.println(F("==================================================\n"));
     }
 
@@ -162,7 +167,11 @@ public:
                                 const Ina3221Readings &inaReadings, CycleTimer &timer,
                                 const BufferedSample *batchSamples = nullptr, uint8_t batchCount = 0,
                                 const MonitorMetrics *monitor = nullptr,
-                                uint8_t batchHead = 0, uint8_t batchCapacity = 0) {
+                                uint8_t batchHead = 0, uint8_t batchCapacity = 0,
+                                ResetLogState *resetLog = nullptr,
+                                const SurvivalLogState *survivalLog = nullptr,
+                                uint8_t maxSurvivalToSend = 0,
+                                uint8_t *outSurvivalSent = nullptr) {
         if (WiFi.status() != WL_CONNECTED) {
             Serial.println(F("[API] Cannot upload: WiFi not connected"));
             return false;
@@ -202,7 +211,7 @@ public:
         // Step 3: TLS Handshake (mbedTLS, skip certificate chain verification)
         WiFiClientSecure secClient;
         secClient.setInsecure(); // Skip certificate verification overhead
-        secClient.setTimeout(8000);
+        secClient.setTimeout(10); // NetworkClientSecure::setTimeout takes seconds
 
         uint32_t t_tls_start = millis();
         // Crucial: Must pass host.c_str() for SNI (Server Name Indication) so Cloudflare routes the TLS handshake!
@@ -228,6 +237,10 @@ public:
         doc["power_mode"] = config.power_mode;
         doc["is_canary"] = config.is_canary ? 1 : 0;
         doc["uptime_s"] = getRtcUptimeSeconds();
+        doc["reset_reason"] = ResetLogger::reasonToString(esp_reset_reason());
+        if (resetLog != nullptr) {
+            doc["brownout_count"] = resetLog->brownout_count;
+        }
 
         // Measurement readings
         doc["solar_mv"] = readings.solar_mv;
@@ -283,44 +296,70 @@ public:
             monObj["ble_unique_devices"] = monitor->ble_unique_count;
         }
 
-        // Batch samples from RTC rotating buffer (oldest to newest)
-        if (batchSamples != nullptr && batchCount > 0) {
+        // Unified batch_samples: NVS-persisted missed intervals (capped for small TLS POST) + RTC buffered samples
+        uint8_t survToSend = 0;
+        if (survivalLog != nullptr && survivalLog->count > 0 && maxSurvivalToSend > 0) {
+            survToSend = (survivalLog->count < maxSurvivalToSend) ? survivalLog->count : maxSurvivalToSend;
+        }
+        if (outSurvivalSent != nullptr) {
+            *outSurvivalSent = survToSend;
+        }
+
+        if (survToSend > 0 || (batchSamples != nullptr && batchCount > 0)) {
             JsonArray batchArr = doc["batch_samples"].to<JsonArray>();
-            uint8_t startIdx = (batchCapacity > 0)
-                ? (uint8_t)((batchHead + batchCapacity - batchCount) % batchCapacity)
-                : 0;
-            for (uint8_t i = 0; i < batchCount; i++) {
-                uint8_t idx = (batchCapacity > 0) ? (uint8_t)((startIdx + i) % batchCapacity) : i;
-                const BufferedSample &sample = batchSamples[idx];
-                JsonObject s = batchArr.add<JsonObject>();
-                s["boot_count"] = sample.boot_count;
-                s["uptime_s"] = sample.uptime_s;
-                s["solar_mv"] = sample.solar_mv;
-                s["power_mw"] = serialized(String(sample.power_mw, 2));
 
-                if (sample.solar_only) {
-                    s["solar_only"] = true;
-                } else {
-                    s["lipo_mv"] = sample.lipo_mv;
-                    s["temp_c"] = sample.temp_c;
+            if (survToSend > 0) {
+                uint8_t startIdx = (uint8_t)((survivalLog->head + MAX_SURVIVAL_SAMPLES - survivalLog->count) % MAX_SURVIVAL_SAMPLES);
+                for (uint8_t i = 0; i < survToSend; i++) {
+                    uint8_t idx = (uint8_t)((startIdx + i) % MAX_SURVIVAL_SAMPLES);
+                    const SurvivalSample &sv = survivalLog->samples[idx];
+                    JsonObject s = batchArr.add<JsonObject>();
+                    if (sv.epoch_s > 0) s["epoch_s"] = sv.epoch_s;
+                    s["uptime_s"] = sv.uptime_s;
+                    s["solar_mv"] = sv.solar_mv;
+                    s["lipo_mv"] = sv.lipo_mv;
+                    s["temp_c"] = sv.temp_c;
+                    s["power_mw"] = serialized(String(sv.power_mw, 2));
+                }
+            }
 
-                    if (sample.has_ina) {
-                        JsonObject sIna = s["ina3221"].to<JsonObject>();
-                        JsonObject bCh1 = sIna["ch1_solar"].to<JsonObject>();
-                        bCh1["voltage_v"] = serialized(String(sample.ch1_solar_v, 3));
-                        bCh1["current_ma"] = serialized(String(sample.ch1_solar_ma, 2));
-                        bCh1["power_mw"] = serialized(String(sample.ch1_solar_mw, 2));
+            if (batchSamples != nullptr && batchCount > 0) {
+                uint8_t startIdx = (batchCapacity > 0)
+                    ? (uint8_t)((batchHead + batchCapacity - batchCount) % batchCapacity)
+                    : 0;
+                for (uint8_t i = 0; i < batchCount; i++) {
+                    uint8_t idx = (batchCapacity > 0) ? (uint8_t)((startIdx + i) % batchCapacity) : i;
+                    const BufferedSample &sample = batchSamples[idx];
+                    JsonObject s = batchArr.add<JsonObject>();
+                    s["boot_count"] = sample.boot_count;
+                    s["uptime_s"] = sample.uptime_s;
+                    s["solar_mv"] = sample.solar_mv;
+                    s["power_mw"] = serialized(String(sample.power_mw, 2));
 
-                        JsonObject bCh2 = sIna["ch2_bat"].to<JsonObject>();
-                        bCh2["voltage_v"] = serialized(String(sample.ch2_bat_v, 3));
-                        bCh2["current_ma"] = serialized(String(sample.ch2_bat_ma, 2));
-                        bCh2["power_mw"] = serialized(String(sample.ch2_bat_mw, 2));
+                    if (sample.solar_only) {
+                        s["solar_only"] = true;
+                    } else {
+                        s["lipo_mv"] = sample.lipo_mv;
+                        s["temp_c"] = sample.temp_c;
 
-                        JsonObject bCh3 = sIna["ch3_load"].to<JsonObject>();
-                        bCh3["voltage_v"] = serialized(String(sample.ch3_load_v, 3));
-                        bCh3["current_ma"] = serialized(String(sample.ch3_load_ma, 2));
-                        bCh3["power_mw"] = serialized(String(sample.ch3_load_mw, 2));
-                        bCh3["resistance_ohm"] = serialized(String(sample.ch3_load_res_ohm, 1));
+                        if (sample.has_ina) {
+                            JsonObject sIna = s["ina3221"].to<JsonObject>();
+                            JsonObject bCh1 = sIna["ch1_solar"].to<JsonObject>();
+                            bCh1["voltage_v"] = serialized(String(sample.ch1_solar_v, 3));
+                            bCh1["current_ma"] = serialized(String(sample.ch1_solar_ma, 2));
+                            bCh1["power_mw"] = serialized(String(sample.ch1_solar_mw, 2));
+
+                            JsonObject bCh2 = sIna["ch2_bat"].to<JsonObject>();
+                            bCh2["voltage_v"] = serialized(String(sample.ch2_bat_v, 3));
+                            bCh2["current_ma"] = serialized(String(sample.ch2_bat_ma, 2));
+                            bCh2["power_mw"] = serialized(String(sample.ch2_bat_mw, 2));
+
+                            JsonObject bCh3 = sIna["ch3_load"].to<JsonObject>();
+                            bCh3["voltage_v"] = serialized(String(sample.ch3_load_v, 3));
+                            bCh3["current_ma"] = serialized(String(sample.ch3_load_ma, 2));
+                            bCh3["power_mw"] = serialized(String(sample.ch3_load_mw, 2));
+                            bCh3["resistance_ohm"] = serialized(String(sample.ch3_load_res_ohm, 1));
+                        }
                     }
                 }
             }
@@ -356,7 +395,7 @@ public:
         String jsonPayload;
         serializeJson(doc, jsonPayload);
 
-        // Step 4: HTTP POST Transmission (header write + <=512B body chunks to stay under 1460B TCP MSS and save heap)
+        // Step 4: HTTP POST Transmission (header write + <=256B body chunks to keep mbedTLS smooth on ESP32-S2)
         uint32_t t_post_start = millis();
         String headers;
         headers.reserve(256);
@@ -372,11 +411,11 @@ public:
             size_t sent = 0;
             while (sent < len && secClient.connected()) {
                 size_t chunk = len - sent;
-                if (chunk > 512) chunk = 512;
+                if (chunk > 256) chunk = 256;
                 size_t n = secClient.write(buf + sent, chunk);
                 if (n == 0) break;
                 sent += n;
-                if (sent < len) delay(2);
+                if (sent < len) delay(5);
             }
             return sent;
         };
@@ -386,7 +425,6 @@ public:
         if (hdrWritten == headers.length()) {
             bodyWritten = writeAll((const uint8_t *)jsonPayload.c_str(), jsonPayload.length());
         }
-        secClient.flush();
         size_t totalLen = headers.length() + jsonPayload.length();
         size_t totalWritten = hdrWritten + bodyWritten;
         uint32_t post_ms = millis() - t_post_start;
@@ -446,8 +484,12 @@ public:
                 if (respDoc["epoch_s"].is<int64_t>() && respDoc["tz_offset_s"].is<int64_t>()) {
                     int64_t epochS = respDoc["epoch_s"].as<int64_t>();
                     int64_t tzOffsetS = respDoc["tz_offset_s"].as<int64_t>();
+                    rtc_tz_offset_s = tzOffsetS;
                     rtc_time_offset_s = (epochS + tzOffsetS) - (int64_t)getRtcUptimeSeconds();
                     rtc_time_synced = true;
+                    if (resetLog != nullptr) {
+                        ResetLogger::updateLastKnownEpoch(*resetLog, epochS);
+                    }
                 }
             }
             return true;
@@ -455,5 +497,104 @@ public:
             Serial.printf("[API] Telemetry upload error (%d): %s\n", httpCode, respBody.c_str());
             return false;
         }
+    }
+
+    // Drain any remaining NVS-buffered samples in compact <=4-sample POSTs while Wi-Fi is connected
+    static uint8_t drainNvsSamples(const String &workerUrl, const String &deviceToken,
+                                   const SolarConfig &config, SurvivalLogState &survivalLog) {
+        uint8_t totalDrained = 0;
+        if (WiFi.status() != WL_CONNECTED || survivalLog.count == 0) {
+            return 0;
+        }
+
+        String host, basePath;
+        uint16_t port;
+        parseUrl(workerUrl, host, port, basePath);
+        String path = basePath;
+        if (path.endsWith("/")) path.remove(path.length() - 1);
+        path += "/api/data";
+
+        for (uint8_t iter = 0; iter < 16 && survivalLog.count > 0; iter++) {
+            uint8_t chunkCount = (survivalLog.count < 4) ? survivalLog.count : 4;
+            JsonDocument doc;
+            doc["station_id"] = config.station_id;
+            doc["batch_only"] = true;
+            JsonArray batchArr = doc["batch_samples"].to<JsonArray>();
+
+            uint8_t startIdx = (uint8_t)((survivalLog.head + MAX_SURVIVAL_SAMPLES - survivalLog.count) % MAX_SURVIVAL_SAMPLES);
+            for (uint8_t i = 0; i < chunkCount; i++) {
+                uint8_t idx = (uint8_t)((startIdx + i) % MAX_SURVIVAL_SAMPLES);
+                const SurvivalSample &sv = survivalLog.samples[idx];
+                JsonObject s = batchArr.add<JsonObject>();
+                if (sv.epoch_s > 0) s["epoch_s"] = sv.epoch_s;
+                s["uptime_s"] = sv.uptime_s;
+                s["solar_mv"] = sv.solar_mv;
+                s["lipo_mv"] = sv.lipo_mv;
+                s["temp_c"] = sv.temp_c;
+                s["power_mw"] = serialized(String(sv.power_mw, 2));
+            }
+
+            String jsonPayload;
+            serializeJson(doc, jsonPayload);
+
+            WiFiClientSecure secClient;
+            secClient.setInsecure();
+            secClient.setTimeout(10);
+            if (!secClient.connect(host.c_str(), port)) {
+                Serial.println(F("[NVS-Drain] TLS connect failed; stopping drain."));
+                break;
+            }
+
+            String headers;
+            headers.reserve(256);
+            headers += "POST " + path + " HTTP/1.1\r\n";
+            headers += "Host: " + host + "\r\n";
+            headers += "User-Agent: SolarESP32/" + String(FIRMWARE_VERSION) + "\r\n";
+            headers += "Connection: close\r\n";
+            headers += "Content-Type: application/json\r\n";
+            headers += "Authorization: Bearer " + deviceToken + "\r\n";
+            headers += "Content-Length: " + String(jsonPayload.length()) + "\r\n\r\n";
+
+            auto writeAll = [&](const uint8_t *buf, size_t len) -> size_t {
+                size_t sent = 0;
+                while (sent < len && secClient.connected()) {
+                    size_t chunk = len - sent;
+                    if (chunk > 256) chunk = 256;
+                    size_t n = secClient.write(buf + sent, chunk);
+                    if (n == 0) break;
+                    sent += n;
+                    if (sent < len) delay(5);
+                }
+                return sent;
+            };
+
+            size_t hW = writeAll((const uint8_t *)headers.c_str(), headers.length());
+            size_t bW = (hW == headers.length()) ? writeAll((const uint8_t *)jsonPayload.c_str(), jsonPayload.length()) : 0;
+
+            uint32_t tWait = millis();
+            while (secClient.connected() && !secClient.available() && (millis() - tWait < 8000)) {
+                delay(5);
+            }
+            int httpCode = 0;
+            if (secClient.available()) {
+                String statusLine = secClient.readStringUntil('\n');
+                if (statusLine.startsWith("HTTP/1.")) {
+                    httpCode = statusLine.substring(9, 12).toInt();
+                }
+            }
+            secClient.stop();
+
+            if ((hW + bW) == (headers.length() + jsonPayload.length()) && (httpCode == 200 || httpCode == 201)) {
+                ResetLogger::popSurvivalSamples(survivalLog, chunkCount);
+                totalDrained += chunkCount;
+                Serial.printf("[NVS-Drain] Uploaded %u buffered samples (%zu B, HTTP %d) | %u remaining\n",
+                              chunkCount, jsonPayload.length(), httpCode, survivalLog.count);
+            } else {
+                Serial.printf("[NVS-Drain] Chunk failed (HTTP %d); %u samples kept in NVS\n",
+                              httpCode, survivalLog.count);
+                break;
+            }
+        }
+        return totalDrained;
     }
 };
