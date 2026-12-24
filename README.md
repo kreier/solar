@@ -8,6 +8,7 @@ Edge-native telemetry fleet monitoring for ESP32 microcontrollers measuring sola
 [![Canary Firmware](https://img.shields.io/github/v/release/kreier/solar?include_prereleases&label=canary&color=orange)](https://github.com/kreier/solar/releases)
 [![Boards](https://img.shields.io/badge/boards-ESP32%20%7C%20ESP32--S3%20%7C%20ESP32--C5-orange.svg)](firmware/)
 [![ADRs](https://img.shields.io/badge/docs-ADRs%20(6)-success.svg)](docs/adr/)
+![GitHub License](https://img.shields.io/github/license/kreier/solar)
 
 ---
 
